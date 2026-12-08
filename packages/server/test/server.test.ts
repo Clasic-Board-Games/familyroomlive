@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Client, type Room } from 'colyseus.js';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { config } from '../src/config.js';
+import type { TableView } from '@llr/rules';
+
+let port = 0;
+let dir = '';
+let shutdown: () => Promise<void>;
+
+beforeAll(async () => {
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'llr-'));
+  Object.assign(config, { devAuth: true, dataDir: dir, pace: 0.02 });
+  Object.assign(config.launcher, { apiUrl: '' });
+  const { outbox } = await import('../src/outbox.js');
+  (outbox as any).opts.dataDir = dir; (outbox as any).dir = path.join(dir, 'outbox'); (outbox as any).opts.apiUrl = '';
+  await outbox.start(100);
+  const { createApp } = await import('../src/app.js');
+  const { gameServer } = createApp();
+  port = 30000 + Math.floor(Math.random() * 20000);
+  await gameServer.listen(port);
+  shutdown = async () => { outbox.stop(); await gameServer.gracefullyShutdown(false); };
+});
+afterAll(async () => { await shutdown?.(); });
+
+function client(name: string) {
+  const c = new Client(`ws://127.0.0.1:${port}`);
+  c.auth.token = `dev:${name}`;
+  return c;
+}
+const next = <T = any>(room: Room, type: string, pred: (m: T) => boolean = () => true, ms = 20000) => new Promise<T>((res, rej) => {
+  const t = setTimeout(() => rej(new Error(`timeout waiting for ${type}`)), ms);
+  const off = room.onMessage(type, (m: T) => { if (pred(m)) { clearTimeout(t); off(); res(m); } });
+});
+const ignore = (room: Room, ...types: string[]) => types.forEach(t => room.onMessage(t, () => {}));
+
+/** A player that answers and votes as soon as its controller asks. */
+function autoplay(room: Room, tag: string) {
+  let last: TableView | null = null;
+  room.onMessage('view', (v: TableView) => {
+    last = v;
+    const g = v.game; if (!g || v.you == null) return;
+    if (g.phase === 'write' && g.write?.kind === 'quip') g.write.prompts.forEach((p, i) => { if (!p.answer) room.send('act', { t: 'answer', i, text: `${tag} answer ${i}` }); });
+    if (g.phase === 'write' && g.write?.kind === 'final' && !g.write.answer) room.send('act', { t: 'final', text: `${tag} finale` });
+    if (g.phase === 'write' && g.write?.kind === 'fake' && !g.write.lie) room.send('act', { t: 'lie', text: `${tag} fake` });
+    if (g.phase === 'vote' && g.matchup?.canVote && g.matchup.vote == null) room.send('act', { t: 'vote', side: 0 });
+    if (g.phase === 'finalVote' && g.final && !g.final.picks.length) { const k = g.final.answers.find(a => !a.mine)?.key; if (k != null) room.send('act', { t: 'picks', keys: [k] }); }
+    if (g.phase === 'pick' && g.fake && g.fake.pick == null) { const i = g.fake.options.findIndex(o => !o.mine); room.send('act', { t: 'pick', option: i }); }
+  });
+  ignore(room, 'chat', 'chatHistory', 'notice', 'pong', 'ratings');
+  return () => last;
+}
+
+describe('Living Room Live server', () => {
+  it('hub: quick show makes a table and lists it', async () => {
+    const c = client('Ana');
+    const hub = await c.joinOrCreate('hub');
+    ignore(hub, 'me', 'online', '+', '-');
+    await next(hub, 'rooms');
+    hub.send('quick', { mode: 'quip' });
+    const seat = await next<any>(hub, 'seat');
+    expect(seat.roomId).toBeTruthy();
+    await hub.leave();
+  });
+
+  it('a ranked Quip Clash with four people plays to the end and files a result', async () => {
+    const names = ['Dad', 'Mom', 'Ava', 'Leo'];
+    const host = await client(names[0]).create('show', { settings: { mode: 'quip', level: 'family', ranked: true } });
+    const rooms: Room[] = [host];
+    for (const n of names.slice(1)) rooms.push(await client(n).joinById(host.roomId));
+    const peek = rooms.map((r, i) => autoplay(r, names[i]));
+    const watcher = await client('Grandpa').joinById(host.roomId, { watch: true });
+    ignore(watcher, 'chat', 'chatHistory', 'notice', 'ratings');
+    const wv = await next<TableView>(watcher, 'view');
+    expect(wv.youAudience).toBe(true);
+    await new Promise(r => setTimeout(r, 200));
+    expect(peek[0]()?.host).toBe(true);
+    expect(peek[0]()?.rankedNote).toBe('');
+    host.send('start');
+    // The audience votes in a matchup.
+    const vote = await next<TableView>(watcher, 'view', v => v.game?.phase === 'vote' && !!v.game.matchup?.canVote);
+    expect(vote.game?.matchup?.answers.every(a => a.length > 0)).toBe(true);
+    watcher.send('act', { t: 'vote', side: 1 });
+    const over = await next<TableView>(watcher, 'view', v => v.status === 'over', 40000);
+    expect(over.game?.standings?.length).toBe(4);
+    await new Promise(r => setTimeout(r, 500));
+    const sent = await fs.readdir(path.join(dir, 'sent'));
+    const result = JSON.parse(await fs.readFile(path.join(dir, 'sent', sent.find(f => f.startsWith(host.roomId))!), 'utf8')).result;
+    expect(result.ranked).toBe(true);
+    expect(result.ladder).toBe('quip-clash');
+    expect(result.seats.map((s: any) => s.displayName).sort()).toEqual([...names].sort());
+    expect(result.seats.every((s: any) => typeof s.stats.votesWon === 'number')).toBe(true);
+    for (const r of [...rooms, watcher]) await r.leave();
+  }, 60000);
+
+  it('three people plus a bot play Fake Out casually; a kid forces Kids prompts', async () => {
+    const host = await client('Uncle').create('show', { settings: { mode: 'fake', level: 'teen', ranked: true } });
+    const kid = await client('Kid Sam').joinById(host.roomId);
+    const p3 = await client('Aunt').joinById(host.roomId);
+    autoplay(host, 'u'); autoplay(kid, 'k'); autoplay(p3, 'a');
+    host.send('addBot');
+    const v = await next<TableView>(host, 'view', x => x.seats.length === 4);
+    expect(v.kidsLock).toBe(true);
+    expect(v.rankedNote).toContain('Ranked needs 4');
+    host.send('start');
+    const over = await next<TableView>(host, 'view', x => x.status === 'over', 40000);
+    expect(over.game?.level).toBe('kids');
+    expect(over.game?.ladder).toBeNull();
+    for (const r of [host, kid, p3]) await r.leave();
+  }, 60000);
+
+  it('the family filter stops a rude chat line, and only the host can start', async () => {
+    const host = await client('Hosty').create('show', { settings: { mode: 'quip' } });
+    const guest = await client('Guesty').joinById(host.roomId);
+    ignore(host, 'view', 'chatHistory', 'notice');
+    ignore(guest, 'view', 'chatHistory');
+    guest.send('start');
+    const err = await next<string>(guest, 'error');
+    expect(err).toContain('host');
+    guest.send('chat', { text: 'what the sh1t' });
+    const n = await next<any>(guest, 'notice');
+    expect(n.error).toBe(true);
+    await host.leave(); await guest.leave();
+  });
+});

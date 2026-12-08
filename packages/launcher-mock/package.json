@@ -1,0 +1,24 @@
+{
+  "name": "@llr/launcher-mock",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stand-in for the Game Launcher during development. Reference implementation of the launcher side of docs/launcher-sync.md.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.0",
+    "jose": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0"
+  }
+}
