@@ -8,16 +8,22 @@ while the whole table watches the stage.
   earn a bonus. The finale has everyone answer one prompt and pick three favourites.
 - **Fake Out**: write a fake answer to a true fact with a blank, then find the truth among everyone's fakes.
 - **Full show**: two rounds of Quip Clash, two of Fake Out, then the Quip Clash finale.
-- Coming later: Doodle Dupe, Camera Charades, Odd One Out, Family Poll (tiles in the hub already).
+- **Doodle Dupe**: draw a secret prompt on your own screen; everyone writes a fake title for each drawing, then hunts for
+  the real one. Bots write titles but don't draw.
+- **Camera Charades**: take turns acting out a word on camera (the actor's camera fills the stage); type guesses, faster
+  correct guesses score more. Always casual: no ladder, so video lag never decides a rating.
+- **Odd One Out**: everyone gets the same secret word except one player; two rounds of one-word clues, then vote. A
+  caught odd one can steal the round by naming the table's word. Needs 4 players.
+- **Family Poll**: answer a yes-or-no question in secret, then guess how many said yes. Exact guesses score 1,000.
 
 Rules that matter:
 
-- 2 to 8 seats (Quip Clash and Full show need 3), bots to fill in, up to 30 in the audience. Audience votes add a small
+- 2 to 8 seats (most games need 3, Odd One Out needs 4), bots to fill in, up to 30 in the audience. Audience votes add a small
   bonus in Quip Clash and are only shown in Fake Out.
 - Prompts come in Kids, Family and Teen packs (all original). If a kid account sits at the table, the show uses Kids
   prompts. A word filter swaps blocked answers for the prompt's safe answer and blocks fake answers and chat lines.
-- Ranked when the host picks Ranked and 4 or more people sit (bots never count). Ladders: `quip-clash`, `fake-out`
-  and `night` (the Full show, the launcher's primary ladder). The launcher rates with OpenSkill; leaving early ranks you last.
+- Ranked when the host picks Ranked and 4 or more people sit (bots never count). Ladders: `quip-clash`, `fake-out`,
+  `doodle-dupe`, `odd-one-out`, `family-poll` and `night` (the Full show, the launcher's primary ladder). The launcher rates with OpenSkill; leaving early ranks you last.
 - Answers are anonymous until the reveal, nobody votes on their own answer, and every player can report another
   (POST /v1/reports on the launcher).
 

@@ -153,3 +153,145 @@ describe('show and bots', () => {
     expect(skip(s, t.now)).toBe(false);
   });
 });
+
+/* ------------------------------------------------------------------ the newer games */
+import { CHARADES, DOODLES, PAIRS, POLLS, guessMatches, cleanStrokes, oddWords, rankable } from '../src/index.js';
+
+describe('new packs', () => {
+  it('have unique ids, pass the filter, and cover Kids', () => {
+    const ids = [...PAIRS, ...POLLS, ...DOODLES, ...CHARADES].map(x => x.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const p of PAIRS) [p.a, p.b, ...p.ca, ...p.cb].forEach(t => expect(blocked(t), t).toBe(false));
+    for (const p of POLLS) expect(blocked(p.text), p.text).toBe(false);
+    for (const d of DOODLES) { [d.text, ...d.lies].forEach(t => expect(blocked(t), t).toBe(false)); expect(d.lies.length).toBe(3); }
+    for (const c of CHARADES) expect(blocked(c.word), c.word).toBe(false);
+    for (const list of [PAIRS, POLLS, DOODLES, CHARADES]) expect(list.filter(x => x.level === 'kids').length).toBeGreaterThanOrEqual(15);
+  });
+});
+
+describe('Odd One Out', () => {
+  it('runs clues, a vote and a steal, and pays the voters', () => {
+    const t = { now: 1000 };
+    const s = createGame(settings({ mode: 'odd' }), people(5), 7, t.now);
+    expect(s.plan.length).toBe(3);
+    runTo(s, 'clue', t);
+    const o = s.odd!;
+    const w = oddWords(o);
+    // a clue that gives the word away is refused; one word only
+    const mine = (seat: number) => (seat === o.odd ? w.odd : w.main);
+    expect(act(s, 0, { t: 'clue', text: mine(0) }).ok).toBe(false);
+    expect(act(s, 0, { t: 'clue', text: 'two words' }).ok).toBe(false);
+    for (let i = 0; i < 5; i++) expect(act(s, i, { t: 'clue', text: `hint${i}` }).ok).toBe(true);
+    expect(viewFor(s, 1).odd!.clues[0][0]).toBeNull(); // hidden until the clue round ends
+    t.now += 1; tick(s, t.now);
+    expect(s.phase.k).toBe('clue'); expect(o.clueN).toBe(1);
+    expect(viewFor(s, 1).odd!.clues[0][0]).toBe('hint0');
+    for (let i = 0; i < 5; i++) act(s, i, { t: 'clue', text: `more${i}` });
+    t.now += 1; tick(s, t.now);
+    expect(s.phase.k).toBe('oddVote');
+    expect(act(s, o.odd, { t: 'accuse', seat: o.odd }).ok).toBe(false);
+    for (let i = 0; i < 5; i++) act(s, i, { t: 'accuse', seat: i === o.odd ? (o.odd + 1) % 5 : o.odd });
+    t.now += 1; tick(s, t.now);
+    expect(s.phase.k).toBe('steal');
+    expect(viewFor(s, o.odd).odd!.amOdd).toBe(true);
+    expect(viewFor(s, (o.odd + 1) % 5).odd!.reveal!.main).toBe('');
+    act(s, o.odd, { t: 'steal', text: w.main.toLowerCase() });
+    t.now += 1; tick(s, t.now);
+    expect(s.phase.k).toBe('oddReveal');
+    expect(o.caught).toBe(true); expect(o.stole).toBe(true);
+    expect(s.scores[o.odd]).toBe(600);
+    expect(s.scores[(o.odd + 1) % 5]).toBe(400);
+  });
+});
+
+describe('Family Poll', () => {
+  it('scores guesses by how close they are to the yes count', () => {
+    const t = { now: 1000 };
+    const s = createGame(settings({ mode: 'poll' }), people(4), 3, t.now);
+    runTo(s, 'poll', t);
+    [true, true, false, true].forEach((y, i) => act(s, i, { t: 'poll', yes: y }));
+    [3, 2, 0, 4].forEach((g, i) => act(s, i, { t: 'poll', guess: g }));
+    expect(act(s, 0, { t: 'poll', guess: 9 }).ok).toBe(false);
+    t.now += 1; tick(s, t.now);
+    expect(s.phase.k).toBe('pollReveal');
+    expect(s.poll!.count).toBe(3);
+    expect(s.scores).toEqual([1000, 500, 0, 500]);
+    t.now = s.phase.until + 1; tick(s, t.now);
+    expect(s.phase.k).toBe('poll'); // later questions skip the intro card
+  });
+});
+
+describe('Doodle Dupe', () => {
+  it('draws, collects fake titles, and pays finders, the artist and good fakes', () => {
+    const t = { now: 1000 };
+    const s = createGame(settings({ mode: 'doodle' }), people(4, 1), 5, t.now);
+    expect(s.plan.length).toBe(2);
+    runTo(s, 'draw', t);
+    expect(s.doodle!.prompts[3]).toBeNull(); // bots don't draw
+    const line = [{ c: 0, w: 2, p: [0, 0, 500, 500, 1200, -4] }];
+    expect(cleanStrokes(line)[0].p).toEqual([0, 0, 500, 500, 1000, 0]);
+    for (let i = 0; i < 3; i++) expect(act(s, i, { t: 'draw', strokes: line }).ok).toBe(true);
+    t.now += 1; tick(s, t.now);
+    expect(s.phase.k).toBe('title');
+    const d = s.doodle!;
+    const artist = d.order[0];
+    expect(act(s, artist, { t: 'title', text: 'mine' }).ok).toBe(false);
+    const others = [0, 1, 2].filter(i => i !== artist);
+    expect(act(s, others[0], { t: 'title', text: d.prompts[artist]!.text }).ok).toBe(false);
+    act(s, others[0], { t: 'title', text: 'Fake one' });
+    act(s, others[1], { t: 'title', text: 'Fake two' });
+    t.now += 1; tick(s, t.now);
+    expect(s.phase.k).toBe('titlePick');
+    const truth = d.options.findIndex(o => o.truth);
+    const fake2 = d.options.findIndex(o => o.text === 'Fake two');
+    act(s, others[0], { t: 'titlePick', option: truth });
+    act(s, others[1], { t: 'titlePick', option: truth });
+    d.picks[3] = fake2; // the bot fell for "Fake two"
+    t.now += 1; tick(s, t.now);
+    expect(s.phase.k).toBe('titleReveal');
+    expect(s.scores[others[0]]).toBe(500);
+    expect(s.scores[others[1]]).toBe(750);
+    expect(s.scores[artist]).toBe(500);
+    expect(viewFor(s, 0).doodle!.drawing!.length).toBe(1);
+  });
+});
+
+describe('Camera Charades', () => {
+  it('is always casual, matches loose guesses, and pays speed', () => {
+    expect(rankable('charades')).toBe(false);
+    expect(ladderFor(settings({ mode: 'charades', ranked: true }), people(6))).toBeNull();
+    const w = { id: 'x', level: 'kids' as const, cat: 'Action', word: 'Brushing teeth', alt: ['toothbrush'] };
+    expect(guessMatches('brushing teeth!', w)).toBe(true);
+    expect(guessMatches('Brushin teeth', w)).toBe(true);
+    expect(guessMatches('toothbrushes', w)).toBe(true);
+    expect(guessMatches('teeth', w)).toBe(false);
+    const t = { now: 1000 };
+    const s = createGame(settings({ mode: 'charades' }), people(4, 1), 9, t.now);
+    runTo(s, 'act', t);
+    const c = s.charades!;
+    expect(c.order.length).toBe(3); // bots never act
+    const actor = c.order[0];
+    expect(viewFor(s, actor).charades!.word).toBe(c.word.word);
+    const guesser = [0, 1, 2].find(i => i !== actor)!;
+    expect(viewFor(s, guesser).charades!.word).toBeNull();
+    expect(act(s, actor, { t: 'skipWord' }).ok).toBe(true);
+    expect(act(s, actor, { t: 'skipWord' }).ok).toBe(false);
+    act(s, guesser, { t: 'guess', text: 'definitely not this' });
+    expect(viewFor(s, guesser).charades!.tries).toEqual(['definitely not this']);
+    act(s, guesser, { t: 'guess', text: c.word.word });
+    expect(c.got.map(g => g.seat)).toEqual([guesser]);
+    expect(s.scores[guesser]).toBeGreaterThanOrEqual(200);
+    for (let i = 0; i < 400 && s.phase.k !== 'over'; i++) { t.now += 1000; tick(s, t.now); }
+    expect(s.phase.k).toBe('over');
+  });
+});
+
+describe('every mode', () => {
+  it.each(['quip', 'fake', 'doodle', 'charades', 'odd', 'poll', 'show'])('%s plays to the end even if nobody does anything', mode => {
+    const t = { now: 1000 };
+    const s = createGame(settings({ mode }), people(5, 2), 11, t.now);
+    for (let i = 0; i < 2000 && s.phase.k !== 'over'; i++) { t.now = Math.max(t.now + 500, s.phase.until + 1); tick(s, t.now); viewFor(s, 0); viewFor(s, null, 'aud'); }
+    expect(s.phase.k).toBe('over');
+    expect(standings(s).length).toBe(5);
+  });
+});

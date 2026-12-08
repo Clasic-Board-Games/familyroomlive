@@ -1,9 +1,11 @@
 import type { Room } from 'colyseus.js';
 import {
-  ANSWER_MAX, GAME_INFO, LEVEL_LABEL, LIE_MAX, MODE_INFO,
+  ANSWER_MAX, GAME_INFO, LEVEL_LABEL, LIE_MAX, MODE_INFO, MODES, rankable,
   type ChatLine, type Level, type Mode, type SeatInfo, type TableSettings, type TableView, type View,
 } from '@llr/rules';
 import { clearCams, renderCams } from './cams.js';
+import { chips, introHow, newCtrl, newStage, who } from './games.js';
+import { wireDraw } from './draw.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
 import { isKid, rankName } from './launcher.js';
@@ -142,7 +144,9 @@ function renderAv() {
 
 function cams() {
   if (!T) return;
-  renderCams($('#camsL'), $('#camsR'), T.seats, getMe().id, T.game, tapSeat);
+  const g = T.game;
+  const slot = g?.phase === 'act' && g.charades ? document.getElementById('spotSlot') : null;
+  renderCams($('#camsL'), $('#camsR'), T.seats, getMe().id, g, tapSeat, slot && g ? { seat: g.charades!.actor, el: slot } : null);
 }
 
 function tapSeat(s: SeatInfo) {
@@ -191,7 +195,7 @@ function tickClock() {
   const left = Math.max(0, Math.ceil((g.until - now()) / 1000));
   c.hidden = false;
   c.textContent = String(left);
-  c.classList.toggle('hurry', left <= 5 && ['write', 'vote', 'finalVote', 'pick'].includes(g.phase));
+  c.classList.toggle('hurry', left <= 5 && ['write', 'vote', 'finalVote', 'pick', 'clue', 'oddVote', 'steal', 'poll', 'draw', 'title', 'titlePick', 'act'].includes(g.phase));
 }
 
 function render() {
@@ -204,18 +208,30 @@ function render() {
   document.body.classList.toggle('audience', T.youAudience);
   void ensureVoice();
   renderAv();
-  cams();
   tickClock();
 
   const sk = JSON.stringify([T.status, T.seats.map(s => [s.id, s.host, s.connected]), T.settings, T.kidsLock, T.rankedNote, T.audience.length, stageData(g), !!ratings]);
-  if (sk !== stageKey) { stageKey = sk; $('#stage').innerHTML = !g ? waitingStage() : stage(g); $('#stage').dataset.phase = g?.phase ?? 'waiting'; }
+  if (sk !== stageKey) {
+    stageKey = sk;
+    // A camera tile shown in the charades spotlight goes back to its column before the stage is replaced, so its video survives.
+    $$('#stage .cam').forEach(t => $('#camsL').appendChild(t));
+    $('#stage').innerHTML = !g ? waitingStage() : stage(g);
+    $('#stage').dataset.phase = g?.phase ?? 'waiting';
+  }
+  cams();
   const ck = JSON.stringify([T.status, T.you, T.host, T.youAudience, T.settings, T.seats.length, ctrlData(g), [...editing]]);
   if (ck !== ctrlKey) { ctrlKey = ck; paintCtrl(!g ? waitingCtrl() : ctrl(g)); }
-  $('.centre').classList.toggle('input', !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fpick]'));
+  $('.centre').classList.toggle('input', !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad'));
 }
 
-const stageData = (g: View | null) => g && { p: g.phase, si: g.si, m: g.matchup, f: g.final, k: g.fake, s: g.standings, w: g.waiting, d: g.players.map(p => [p.done, p.score]) };
-const ctrlData = (g: View | null) => g && { p: g.phase, si: g.si, w: g.write, m: g.matchup && [g.matchup.n, g.matchup.vote, g.matchup.canVote, !!g.matchup.reveal], f: g.final && [g.final.picks, g.final.answers.length, !!g.final.reveal], k: g.fake && [g.fake.pick, g.fake.options.length, !!g.fake.reveal] };
+const stageData = (g: View | null) => g && { p: g.phase, si: g.si, m: g.matchup, f: g.final, k: g.fake, s: g.standings, w: g.waiting, d: g.players.map(p => [p.done, p.score]), o: g.odd, q: g.poll, dd: g.doodle && { ...g.doodle, drawing: g.doodle.drawing?.length ?? 0 }, c: g.charades };
+const ctrlData = (g: View | null) => g && {
+  p: g.phase, si: g.si, w: g.write, m: g.matchup && [g.matchup.n, g.matchup.vote, g.matchup.canVote, !!g.matchup.reveal], f: g.final && [g.final.picks, g.final.answers.length, !!g.final.reveal], k: g.fake && [g.fake.pick, g.fake.options.length, !!g.fake.reveal],
+  o: g.odd && [g.odd.word, g.odd.clueN, g.odd.myClue, g.odd.myVote, g.odd.amOdd, g.phase === 'oddVote' ? g.odd.clues : 0, !!g.odd.reveal],
+  q: g.poll && [g.poll.yes, g.poll.guess, g.poll.n, !!g.poll.reveal],
+  dd: g.doodle && [g.doodle.prompt, g.doodle.drawn, g.doodle.n, g.doodle.artist, g.doodle.myFake, g.doodle.pick, g.doodle.options.length, !!g.doodle.points],
+  c: g.charades && [g.charades.n, g.charades.actor, g.charades.word, g.charades.skips, g.charades.iGot, g.charades.tries, g.charades.actor === g.you ? g.charades.got.length : 0],
+};
 
 /** Replace the controller, keeping whatever the player was typing. */
 function paintCtrl(html: string) {
@@ -226,8 +242,10 @@ function paintCtrl(html: string) {
   el.innerHTML = html;
   $$<HTMLInputElement>('[data-in]', el).forEach(i => { const v = typed.get(i.dataset.in!); if (v != null && !i.value) i.value = v; });
   if (focus) $<HTMLInputElement>(`[data-in="${focus}"]`, el)?.focus();
-  else if (T?.game?.phase === 'write') ($<HTMLInputElement>('[data-in]', el))?.focus({ preventScroll: true });
+  else if (['write', 'clue', 'steal', 'title', 'act'].includes(T?.game?.phase ?? '')) ($<HTMLInputElement>('[data-in]', el))?.focus({ preventScroll: true });
   wireCtrl(el);
+  const pad = $('#drawPad', el);
+  if (pad) wireDraw(pad, strokes => room?.send('act', { t: 'draw', strokes }));
 }
 
 /* ------------------------------------------------------------------ waiting room */
@@ -271,9 +289,9 @@ function waitingCtrl(): string {
   const levels: [string, string][] = isKid ? [['kids', 'Kids']] : [['kids', 'Kids'], ['family', 'Family'], ['teen', 'Teen']];
   return `<div class="hostctl">
     <div class="hgrid">
-      <div class="fl">Show${seg('mode', [['quip', 'Quip Clash'], ['fake', 'Fake Out'], ['show', 'Full show']], s.mode)}</div>
+      <div class="fl wide">Show${seg('mode', MODES.map(m => [m, modeName(m)] as [string, string]), s.mode).replace('class="seg"', 'class="seg wrap"')}</div>
       <div class="fl">Prompts${seg('level', levels, s.level)}</div>
-      <div class="fl">Play${seg('ranked', [['1', 'Ranked'], ['0', 'Casual']], s.ranked ? '1' : '0')}</div>
+      ${rankable(s.mode) ? `<div class="fl">Play${seg('ranked', [['1', 'Ranked'], ['0', 'Casual']], s.ranked ? '1' : '0')}</div>` : ''}
       <div class="fl">Who can join${seg('open', [['1', 'Friends'], ['0', 'Invite only']], s.open ? '1' : '0')}</div>
       <div class="fl">Timers${seg('timers', [['normal', 'Normal'], ['relaxed', 'Relaxed']], s.timers)}</div>
     </div>
@@ -288,22 +306,19 @@ function waitingCtrl(): string {
 }
 
 /* ------------------------------------------------------------------ the show: stage */
-function who(g: View, seat: number) {
-  const p = g.players[seat];
-  return p ? `<span class="who" style="--c:${p.color}">${esc(p.name)}</span>` : '';
-}
-function chips(g: View, seats: number[]) { return seats.map(s => `<span class="chip" style="--c:${g.players[s]?.color}">${esc(g.players[s]?.name ?? '')}</span>`).join(''); }
 const blankify = (t: string) => esc(t).replace(/_{3,}/g, '<span class="blank">_____</span>');
 
 function stage(g: View): string {
   const seg = g.segment;
   const head = `<div class="shead"><span class="kicker">${esc(seg.label)}</span><span class="step">Part ${g.si + 1} of ${g.segments}</span></div>`;
+  const extra = newStage(g, head, getMe().id);
+  if (extra != null) return extra;
   switch (g.phase) {
     case 'intro': {
       const info = GAME_INFO[seg.game];
       const how = seg.game === 'quip'
         ? seg.final ? 'Everyone answers the same prompt. Then pick your three favourites.' : 'Answer two prompts. Each one goes head to head with someone else’s answer, and the table votes.'
-        : 'Here comes a true fact with a blank. Write a fake answer to fool everyone, then find the truth.';
+        : seg.game === 'fake' ? 'Here comes a true fact with a blank. Write a fake answer to fool everyone, then find the truth.' : introHow(seg.game);
       return `<div class="intro"><span class="kicker">${esc(seg.label)}</span><h1>${esc(info.name)}</h1><p>${how}</p>${seg.mult > 1 ? `<span class="mult">Points ×${seg.mult}</span>` : ''}</div>`;
     }
     case 'write': {
@@ -377,11 +392,12 @@ function results(g: View): string {
   const stats = g.stats ?? [];
   const best = stats.map((s, i) => ({ s, i })).filter(x => x.s.best && x.s.bestVotes > 0).sort((a, b) => b.s.bestVotes - a.s.bestVotes)[0];
   const awards: string[] = [];
-  const top = (k: 'fooled' | 'sweeps' | 'truths', label: string) => {
+  const top = (k: 'fooled' | 'sweeps' | 'truths' | 'caught' | 'escapes' | 'exact' | 'got' | 'artFound', label: string) => {
     const w = stats.map((s, i) => ({ v: s[k], i })).sort((a, b) => b.v - a.v)[0];
     if (w && w.v > 0) awards.push(`<div class="award"><span>${label}</span>${who(g, w.i)}<b>${w.v}</b></div>`);
   };
   top('fooled', 'Most people fooled'); top('sweeps', 'Most sweeps'); top('truths', 'Truths found');
+  top('caught', 'Odd ones caught'); top('escapes', 'Great escapes'); top('exact', 'Exact guesses'); top('got', 'Charades guessed'); top('artFound', 'Drawings decoded');
   return `<div class="results">
     <span class="kicker">That's the show!</span>
     <div class="podium">${[1, 0, 2].map(k => pod[k]).filter(Boolean).map(s => `<div class="pod p${s.place}" style="--c:${g.players[s.seat].color}"><span class="pl">${s.place === 1 ? '🏆' : s.place}</span><b>${esc(g.players[s.seat].name)}</b><em>${fmt(s.score)}</em></div>`).join('')}</div>
@@ -398,9 +414,11 @@ function ctrl(g: View): string {
   const skip = t.host && g.phase !== 'over' ? '<button class="btn ghost small skip" data-cmd="skip" title="Move on now">Skip timer</button>' : '';
   const audience = t.youAudience;
   const wrap = (inner: string) => `<div class="cbody">${inner}</div>${skip}`;
+  const extra = newCtrl(g, { audience, pad, wrap });
+  if (extra != null) return g.phase === 'draw' && g.doodle?.prompt ? extra + skip : extra;
   switch (g.phase) {
     case 'intro':
-      return wrap(`<div class="cmsg"><b>Get ready…</b><span>${audience ? 'You can vote from the audience.' : 'Your writing pad shows up here.'}</span></div>`);
+      return wrap(`<div class="cmsg"><b>Get ready…</b><span>${audience ? 'You can vote from the audience.' : g.segment.game === 'doodle' ? 'Your drawing pad shows up here.' : g.segment.game === 'charades' ? 'Step back from your camera so the table can see you act.' : 'Your writing pad shows up here.'}</span></div>`);
     case 'write': {
       const w = g.write;
       if (!w) return wrap(`<div class="cmsg"><b>The players are writing.</b><span>You'll vote in a moment.</span></div>`);
@@ -460,13 +478,18 @@ function wireCtrl(el: HTMLElement) {
     const text = inp.value.trim();
     if (!text) return toast('Type something first');
     const [a, i] = b.dataset.act!.split(':');
-    room?.send('act', a === 'answer' ? { t: 'answer', i: Number(i), text } : a === 'final' ? { t: 'final', text } : { t: 'lie', text });
+    room?.send('act', a === 'answer' ? { t: 'answer', i: Number(i), text } : a === 'final' ? { t: 'final', text } : { t: a, text });
     editing.delete(key);
     inp.value = '';
   }));
   $$('[data-edit]', el).forEach(b => (b.onclick = () => { editing.add(b.dataset.edit!); render(); }));
   $$('[data-vote]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'vote', side: Number(b.dataset.vote) })));
   $$('[data-pick]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'pick', option: Number(b.dataset.pick) })));
+  $$('[data-accuse]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'accuse', seat: Number(b.dataset.accuse) })));
+  $$('[data-yes]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'poll', yes: b.dataset.yes === '1' })));
+  $$('[data-guessn]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'poll', guess: Number(b.dataset.guessn) })));
+  $$('[data-tpick]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'titlePick', option: Number(b.dataset.tpick) })));
+  $$('[data-skipword]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'skipWord' })));
   $$('[data-fpick]', el).forEach(b => (b.onclick = () => {
     const f = T?.game?.final; if (!f) return;
     const k = Number(b.dataset.fpick);

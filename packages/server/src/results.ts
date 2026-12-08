@@ -38,6 +38,7 @@ export function buildResult(o: { matchId: string; game: string; tableName: strin
         finalCash: s.scores[seat], timedOutTurns: st.timedOut, leftEarly: o.left[seat] ?? false,
         stats: {
           points: s.scores[seat], votesWon: st.votesWon, sweeps: st.sweeps, picksWon: st.picksWon, fooled: st.fooled, truths: st.truths,
+          caught: st.caught, escapes: st.escapes, steals: st.steals, exact: st.exact, got: st.got, acted: st.acted, artFound: st.artFound,
           won: places.get(seat) === 1 ? 1 : 0,
         },
       };

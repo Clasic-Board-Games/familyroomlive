@@ -1,7 +1,7 @@
 // The Living Room Live home screen's room: the live list of show tables (Colyseus' lobby), who is online,
 // Quick show (a family or friend's open table first, else a new one) and Host a table.
 import { LobbyRoom, matchMaker, type AuthContext, type Client } from '@colyseus/core';
-import { sanitizeSettings, type Mode, type TableMeta, type TableSettings } from '@llr/rules';
+import { MODES, sanitizeSettings, type Mode, type TableMeta, type TableSettings } from '@llr/rules';
 import { verifyPlayerToken, type Player } from '../auth.js';
 
 export class Hub extends LobbyRoom {
@@ -44,7 +44,7 @@ export class Hub extends LobbyRoom {
 
   /** An open waiting table where family or friends sit (the fullest first), else a fresh table you host. */
   async quick(p: Player, m: { mode?: Mode; friends?: string[] }): Promise<string> {
-    const mode: Mode = (['quip', 'fake', 'show'] as Mode[]).includes(m?.mode as Mode) ? (m!.mode as Mode) : 'show';
+    const mode: Mode = MODES.includes(m?.mode as Mode) ? (m!.mode as Mode) : 'show';
     const friends = new Set((Array.isArray(m?.friends) ? m!.friends : []).map(String).slice(0, 500));
     let best: { id: string; score: number } | null = null;
     for (const r of await matchMaker.query({ name: 'show' })) {

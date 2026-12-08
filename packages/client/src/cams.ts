@@ -10,7 +10,7 @@ import { voice } from './voice.js';
  */
 const tiles = new Map<string, HTMLElement>();
 
-export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInfo[], meId: string, game: View | null, onTap: (s: SeatInfo) => void) {
+export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInfo[], meId: string, game: View | null, onTap: (s: SeatInfo) => void, spot: { seat: number; el: HTMLElement } | null = null) {
   const keep = new Set<string>();
   const L: HTMLElement[] = [], R: HTMLElement[] = [];
   const phone = matchMedia('(max-width: 760px)').matches;
@@ -25,7 +25,9 @@ export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInf
       tiles.set(s.id, t);
     }
     (t as any)._seat = s;
-    (i % 2 === 0 || phone ? L : R).push(t);
+    if (spot && spot.seat === i) { if (t.parentElement !== spot.el) spot.el.appendChild(t); }
+    else (i % 2 === 0 || phone ? L : R).push(t);
+    t.classList.toggle('spotlit', !!spot && spot.seat === i);
     const p = game?.players[i];
     const self = s.id === meId;
     t.style.setProperty('--c', s.color);
@@ -48,7 +50,8 @@ export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInf
     const box = t.querySelector('.vid') as HTMLElement;
     const cur = box.querySelector('video');
     if (cur && cur !== v) cur.remove();
-    if (v && v.parentElement !== box) { box.appendChild(v); void v.play().catch(() => {}); }
+    if (v && v.parentElement !== box) box.appendChild(v);
+    if (v?.paused) void v.play().catch(() => {});
     t.classList.toggle('live', !!v);
   });
   for (const [col, want] of [[left, L], [right, R]] as const) {
