@@ -48,7 +48,7 @@ export function createApp() {
   }
 
   const server = http.createServer(app);
-  const gameServer = new Server({ transport: new WebSocketTransport({ server, pingInterval: 5000, pingMaxRetries: 4 }) });
+  const gameServer = new Server({ transport: new WebSocketTransport({ server, pingInterval: 5000, pingMaxRetries: 4, maxPayload: 96 * 1024 /* Doodle Dupe drawings */ }) });
   gameServer.define('hub', Hub);
   gameServer.define('show', ShowRoom).enableRealtimeListing();
   return { app, server, gameServer };

@@ -1,5 +1,5 @@
 import type { Room } from 'colyseus.js';
-import { DEFAULT_SETTINGS, GAME_INFO, LEVEL_LABEL, MODE_INFO, RANKED_MIN_HUMANS, type Level, type Mode, type TableMeta, type TableSettings } from '@llr/rules';
+import { DEFAULT_SETTINGS, GAME_INFO, LEVEL_LABEL, MODE_INFO, MODES, RANKED_MIN_HUMANS, rankable, type Level, type Mode, type TableMeta, type TableSettings } from '@llr/rules';
 import type { Me } from './auth.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
@@ -16,14 +16,14 @@ const tables = new Map<string, Listing>();
 let online: { id: string; name: string; fam: string | null }[] = [];
 let wired = false;
 
-/** The six game tiles: two live, four coming. */
+/** The six game tiles. Camera Charades has no ladder: it's always casual. */
 const TILES: { key: string; name: string; blurb: string; color: string; icon: string; mode?: Mode; ladder?: string }[] = [
   { key: 'quip', name: 'Quip Clash', blurb: 'Write the funniest answer. Two answers face off, everyone votes.', color: '#FFB238', icon: '💬', mode: 'quip', ladder: 'quip-clash' },
   { key: 'fake', name: 'Fake Out', blurb: 'Write a fake answer to a true fact. Fool the table, find the truth.', color: '#FF6B57', icon: '🎭', mode: 'fake', ladder: 'fake-out' },
-  { key: 'doodle', name: 'Doodle Dupe', blurb: 'Draw the prompt, guess the drawing.', color: '#60A5FA', icon: '✏️' },
-  { key: 'charades', name: 'Camera Charades', blurb: 'Act it out on camera.', color: '#A78BFA', icon: '🎬' },
-  { key: 'odd', name: 'Odd One Out', blurb: 'Find who got a different word.', color: '#4ADE80', icon: '🕵️' },
-  { key: 'poll', name: 'Family Poll', blurb: 'Guess how the family answered.', color: '#F472B6', icon: '📊' },
+  { key: 'doodle', name: 'Doodle Dupe', blurb: 'Draw a secret prompt. Fool the table with fake titles, find the real one.', color: '#60A5FA', icon: '✏️', mode: 'doodle', ladder: 'doodle-dupe' },
+  { key: 'charades', name: 'Camera Charades', blurb: 'Act out a word on camera. Fast guesses score more.', color: '#A78BFA', icon: '🎬', mode: 'charades' },
+  { key: 'odd', name: 'Odd One Out', blurb: 'One player has a different word. Give clues, catch them.', color: '#4ADE80', icon: '🕵️', mode: 'odd', ladder: 'odd-one-out' },
+  { key: 'poll', name: 'Family Poll', blurb: 'Answer yes or no in secret, then guess how many said yes.', color: '#F472B6', icon: '📊', mode: 'poll', ladder: 'family-poll' },
 ];
 
 export async function enter(m: Me) {
@@ -73,7 +73,7 @@ function renderTiles() {
     <div class="tile${t.mode ? '' : ' soon'}" style="--c:${t.color}">
       <div class="ti">${t.icon}</div>
       <div class="tt"><b>${esc(t.name)}</b><span>${esc(t.blurb)}</span></div>
-      ${t.mode ? `<div class="tb"><span class="rate" data-rate="${t.ladder}"></span><button class="btn small" data-quick="${t.mode}">Play</button><button class="btn small ghost" data-host="${t.mode}">Host</button></div>` : '<div class="tb"><span class="pill">Coming soon</span></div>'}
+      ${t.mode ? `<div class="tb">${t.ladder ? `<span class="rate" data-rate="${t.ladder}"></span>` : '<span class="rate">Always casual</span>'}<button class="btn small" data-quick="${t.mode}">Play</button><button class="btn small ghost" data-host="${t.mode}">Host</button></div>` : '<div class="tb"><span class="pill">Coming soon</span></div>'}
     </div>`).join('');
   $$('[data-quick]').forEach(b => (b.onclick = () => quick(b.dataset.quick as Mode)));
   $$('[data-host]').forEach(b => (b.onclick = () => hostSheet(b.dataset.host as Mode)));
@@ -117,7 +117,7 @@ function renderOnline() {
 
 async function loadRatings() {
   const [stats, board] = await Promise.all([myStats(), familyBoard('night')]);
-  const rows = [{ key: 'night', name: 'Full show' }, { key: 'quip-clash', name: 'Quip Clash' }, { key: 'fake-out', name: 'Fake Out' }];
+  const rows = [{ key: 'night', name: 'Full show' }, ...TILES.filter(t => t.ladder).map(t => ({ key: t.ladder!, name: t.name }))];
   $('#myRatings').innerHTML = rows.map(r => {
     const s = stats?.ladders?.[r.key];
     return `<div class="rrow"><span>${r.name}</span>${s ? `<b>${fmt(s.rating)}</b><em>${rankName(s.rating)} · ${s.games} shows</em>` : '<em>Not rated yet</em>'}</div>`;
@@ -140,11 +140,11 @@ export function hostSheet(mode: Mode) {
   const levels: [Level, string][] = [['kids', 'Kids'], ['family', 'Family'], ['teen', 'Teen']];
   const m = modal(`<h2>Host a table</h2>
     <label class="fl">Table name<input id="hName" maxlength="28" value="${esc(s.name)}"></label>
-    <div class="fl">Show${seg('mode', [['quip', 'Quip Clash'], ['fake', 'Fake Out'], ['show', 'Full show']], s.mode)}</div>
+    <div class="fl">Show${seg('mode', MODES.map(k => [k, modeLabel(k)] as [string, string]), s.mode).replace('class="seg"', 'class="seg wrap"')}</div>
     <p class="muted small" id="hModeNote"></p>
     <div class="fl">Prompts${seg('level', isKid ? levels.slice(0, 1) : levels, s.level)}</div>
     <div class="row2">
-      <div class="fl">Play${seg('ranked', [['1', 'Ranked'], ['0', 'Casual']], '1')}</div>
+      <div class="fl" id="hRanked">Play${seg('ranked', [['1', 'Ranked'], ['0', 'Casual']], '1')}</div>
       <div class="fl">Who can join${seg('open', [['1', 'Friends can join'], ['0', 'Invite only']], '1')}</div>
     </div>
     <div class="fl">Timers${seg('timers', [['normal', 'Normal'], ['relaxed', 'Relaxed (more time)']], 'normal')}</div>
@@ -153,7 +153,10 @@ export function hostSheet(mode: Mode) {
   const note = () => {
     $('#hModeNote', m.el).textContent = s.mode === 'show'
       ? 'Two rounds of Quip Clash, two of Fake Out, then the Quip Clash finale. About 20 minutes.'
-      : `${GAME_INFO[s.mode as 'quip' | 'fake'].blurb} About 10 minutes.`;
+      : `${GAME_INFO[s.mode].blurb} About 10 minutes.`;
+    const casual = !rankable(s.mode);
+    $('#hRanked', m.el).hidden = casual;
+    s.ranked = !casual && ($('#hRanked button.on', m.el) as HTMLElement | null)?.dataset.v === '1';
   };
   note();
   $$('.seg', m.el).forEach(g => g.addEventListener('click', e => {

@@ -2,7 +2,7 @@
 // Fake Out or a full show. The server owns every answer and the clock; each person gets their own view.
 import { Room, type AuthContext, type Client } from '@colyseus/core';
 import {
-  COLORS, MAX_SEATS, MODE_INFO, RANKED_MIN_HUMANS, act, audienceAct, blocked, createGame, effectiveLevel, sanitizeSettings, skip, tick, tidy, viewFor,
+  COLORS, MAX_SEATS, MODE_INFO, RANKED_MIN_HUMANS, act, audienceAct, blocked, createGame, effectiveLevel, rankable, sanitizeSettings, skip, tick, tidy, viewFor,
   type Action, type ChatLine, type GameState, type SeatInfo, type TableMeta, type TableSettings, type TableView,
 } from '@llr/rules';
 import { randomUUID } from 'node:crypto';
@@ -210,9 +210,9 @@ export class ShowRoom extends Room {
     if (!g || this.status !== 'playing') return;
     const before = g.phase.k + g.si + ('idx' in g.phase ? g.phase.idx : '');
     if (!tick(g, Date.now(), seat => { const s = this.seats[seat]; return !!s && (s.bot || (s.connected && !s.left)); })) return;
-    if (config.pace !== 1) this.speed();
+    if (before !== g.phase.k + g.si + ('idx' in g.phase ? g.phase.idx : '') && config.pace !== 1) this.speed();
     if (g.phase.k === 'over') this.finish();
-    else if (before !== g.phase.k + g.si + ('idx' in g.phase ? g.phase.idx : '')) this.changed();
+    else this.changed();
   }
 
   private finish() {
@@ -276,6 +276,7 @@ export class ShowRoom extends Room {
   private tableName() { return this.settings.name || `${this.seats.find(s => s.id === this.hostId)?.name ?? 'A'}’s table`; }
 
   private rankedNote(): string {
+    if (!rankable(this.settings.mode)) return `${MODE_INFO[this.settings.mode].name} is always casual`;
     if (!this.settings.ranked) return 'Casual table';
     const h = this.humanSeats();
     if (this.game) return this.game.ladder ? '' : `Casual: ranked needs ${RANKED_MIN_HUMANS} people`;
@@ -305,7 +306,7 @@ export class ShowRoom extends Room {
     const meta: TableMeta = {
       name: this.tableName(), host: this.seats.find(s => s.id === this.hostId)?.name ?? '', mode: this.settings.mode,
       level: g ? g.level : effectiveLevel(this.settings, this.seats.map(s => ({ id: s.id, name: s.name, bot: s.bot, kid: s.kid, color: s.color }))),
-      ranked: g ? !!g.ladder : this.settings.ranked,
+      ranked: g ? !!g.ladder : this.settings.ranked && rankable(this.settings.mode),
       status: this.status, open: this.settings.open,
       seats: this.seats.map(s => ({ id: s.id, name: s.name, fam: s.fam, bot: s.bot })), humans: this.humanSeats(), audience: this.audience.size, max: MAX_SEATS,
       progress: g ? (g.phase.k === 'over' ? 'Results' : g.plan[g.si].label) : 'Waiting room',
