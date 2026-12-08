@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12142E">
+<title>Living Room Live</title>
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+</head>
+<body>
+<!-- Sign in (dev launcher only) -->
+<section id="signin" class="view">
+  <div class="signbox">
+    <div class="logo big"></div>
+    <h1>Living Room Live</h1>
+    <p id="signMsg">Open Living Room Live from the family game launcher.</p>
+    <form id="devForm" hidden><input id="devName" placeholder="Your name (add “kid” for a kid account)" maxlength="24" autocomplete="off"><button class="btn amber">Sign in</button></form>
+  </div>
+</section>
+
+<!-- Hub: live tables, games, ratings -->
+<section id="hub" class="view">
+  <header class="top">
+    <div class="brand"><div class="logo"></div><b>Living Room Live</b></div>
+    <div class="grow"></div>
+    <button class="icon" id="hubAv" title="Audio and video settings" aria-label="Audio and video settings">⚙</button>
+    <span class="mename" id="meName"></span>
+  </header>
+  <main class="hubgrid">
+    <div class="hubmain">
+      <section class="hero">
+        <div>
+          <h1>Tonight's show</h1>
+          <p>Quick party games on camera with family and friends. Everyone writes on their own screen, the whole table sees the stage.</p>
+        </div>
+        <div class="heroBtns">
+          <button class="btn amber big" id="quickBtn">Quick show</button>
+          <button class="btn ghost big" id="hostBtn">Host a table</button>
+        </div>
+      </section>
+      <section class="block">
+        <div class="bh"><h2>Live now</h2><span class="muted" id="liveCount"></span></div>
+        <div class="live" id="liveTables"></div>
+      </section>
+      <section class="block">
+        <div class="bh"><h2>Pick a game</h2><span class="muted">Each game has its own ranked ladder</span></div>
+        <div class="tiles" id="gameTiles"></div>
+      </section>
+    </div>
+    <aside class="hubside">
+      <section class="panel"><h2>Your ratings</h2><div id="myRatings" class="ratings"><p class="muted">Loading…</p></div></section>
+      <section class="panel"><h2>Full show leaders</h2><p class="muted small">Your family</p><div id="leaders" class="leaders"></div></section>
+      <section class="panel"><h2>Online now</h2><div id="online" class="online"></div></section>
+    </aside>
+  </main>
+</section>
+
+<!-- A show table -->
+<section id="table" class="view">
+  <header class="top">
+    <div class="brand"><div class="logo"></div><div class="tname"><b id="tName"></b><span id="tSub"></span></div></div>
+    <div class="grow"></div>
+    <div class="clock" id="clock" hidden></div>
+    <button class="avbtn" id="micBtn" title="Microphone"></button>
+    <button class="avbtn" id="camBtn" title="Camera"></button>
+    <button class="icon" id="tableAv" title="Audio and video settings" aria-label="Audio and video settings">⚙</button>
+    <button class="btn ghost small" id="leaveBtn">Leave</button>
+  </header>
+  <div class="tgrid">
+    <aside class="cams left" id="camsL"></aside>
+    <div class="centre">
+      <div class="stage" id="stage"></div>
+      <div class="ctrl" id="ctrl"></div>
+    </div>
+    <aside class="cams right">
+      <div id="camsR"></div>
+      <section class="chat" id="chat">
+        <div class="chatlog" id="chatLog" aria-live="polite"></div>
+        <form id="chatForm"><input id="chatIn" maxlength="200" placeholder="Say something nice…" autocomplete="off"><button class="btn small">Send</button></form>
+      </section>
+    </aside>
+  </div>
+  <button class="chatfab" id="chatFab" aria-label="Chat">💬</button>
+</section>
+
+<div id="M" class="modal" hidden></div>
+<div id="toast" hidden></div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>
