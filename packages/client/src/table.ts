@@ -204,7 +204,8 @@ function render() {
   $('#tName').textContent = T.settings.name || 'Show table';
   const lvl: Level = g ? g.level : T.kidsLock ? 'kids' : T.settings.level;
   $('#tSub').textContent = [modeName(T.settings.mode), `${LEVEL_LABEL[lvl]} prompts`, g ? (g.ladder ? 'Ranked' : 'Casual') : T.settings.ranked ? 'Ranked' : 'Casual', g && g.phase !== 'over' ? g.segment.label : ''].filter(Boolean).join(' · ');
-  bridge.setTable({ id: T.roomId, name: T.settings.name, status: T.status === 'waiting' ? 'waiting' : 'playing', openSeats: T.status === 'waiting' ? Math.max(0, 8 - T.seats.length) : 0 });
+  if (T.youAudience) bridge.setTable(null);
+  else bridge.setTable({ id: T.roomId, name: T.settings.name, status: T.status === 'waiting' ? 'waiting' : T.status === 'over' ? 'over' : 'playing', host: !!T.host, openSeats: T.status === 'waiting' ? Math.max(0, 8 - T.seats.length) : 0 });
   document.body.classList.toggle('audience', T.youAudience);
   void ensureVoice();
   renderAv();

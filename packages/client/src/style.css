@@ -466,3 +466,8 @@ input:focus { border-color: var(--teal); }
 }
 .drawpad { user-select: none; -webkit-user-select: none; }
 @media (max-width: 760px) { .ctrl:has(#drawPad) { flex: none; overflow: visible; } }
+
+/* TV mode (#tv=1 from a paired TV, Game-Launcher docs/COUCH.md): the TV sits in the audience and
+   shows the stage and cameras big. The controller, chat and buttons stay on the phones. */
+.tv-mode #ctrl, .tv-mode #chat, .tv-mode #chatFab, .tv-mode #leaveBtn, .tv-mode #micBtn, .tv-mode #camBtn, .tv-mode #tableAv { display: none !important; }
+.tv-mode body, body.tv-mode { cursor: none; }

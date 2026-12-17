@@ -39,6 +39,8 @@ async function start(m: Me) {
   me = m;
   av.useAccount(await loadLauncher());
   const join = bridge.takeJoin();
+  // A friend's Watch button or a paired TV (Game-Launcher docs/COUCH.md): sit in the audience.
+  const watch = bridge.takeWatch();
   const back = await resume();
   if (back) {
     table.adopt(back);
@@ -46,6 +48,7 @@ async function start(m: Me) {
     return;
   }
   if (join) return goTable(join);
+  if (watch) return goTable(watch, true);
   goHub();
 }
 
