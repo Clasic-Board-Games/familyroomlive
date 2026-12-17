@@ -2,6 +2,12 @@ import type { SeatInfo, View } from '@llr/rules';
 import { bridge } from './launcher-bridge.js';
 import { esc, fmt } from './ui.js';
 import { voice } from './voice.js';
+import { gameLook, wantLooks } from './cosmetics.js';
+
+/** A player's Living Room Live mic from the launcher Locker (Neon, Retro, Gold), shown on their camera tile. */
+function micSvg(body: string, acc: string) {
+  return `<svg viewBox="0 0 24 40" width="14" height="23" aria-hidden="true"><rect x="9.5" y="18" width="5" height="20" rx="2" fill="${body}" stroke="${acc}" stroke-width="1.2"/><circle cx="12" cy="10" r="8.5" fill="${acc}"/><path d="M5 8h14M4.6 11h14.8M6 14h12M7 5h10" stroke="${body}" stroke-width="1.1" opacity=".7"/><rect x="8.5" y="18" width="7" height="3" rx="1" fill="${acc}"/></svg>`;
+}
 
 /**
  * Camera tiles around the stage, one per seat. Each tile is made once and kept, so its <video> keeps playing
@@ -14,13 +20,14 @@ export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInf
   const keep = new Set<string>();
   const L: HTMLElement[] = [], R: HTMLElement[] = [];
   const phone = matchMedia('(max-width: 760px)').matches;
+  wantLooks(seats.filter(s => !s.bot).map(s => s.id));
   seats.forEach((s, i) => {
     keep.add(s.id);
     let t = tiles.get(s.id);
     if (!t) {
       t = document.createElement('div');
       t.className = 'cam';
-      t.innerHTML = '<div class="vid"><div class="face"></div></div><div class="cap"><span class="nm"></span><span class="sc"></span></div><span class="badge"></span>';
+      t.innerHTML = '<div class="vid"><div class="face"></div></div><div class="cap"><span class="mic"></span><span class="nm"></span><span class="sc"></span></div><span class="badge"></span>';
       t.addEventListener('click', () => { const seat = (t as any)._seat as SeatInfo; if (seat) onTap(seat); });
       tiles.set(s.id, t);
     }
@@ -42,6 +49,9 @@ export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInf
     }
     (t.querySelector('.nm') as HTMLElement).innerHTML = `${s.host ? '<i class="crown" title="Host">★</i>' : ''}${esc(s.name)}${self ? ' <em>(you)</em>' : ''}`;
     (t.querySelector('.sc') as HTMLElement).textContent = p ? fmt(p.score) : s.bot ? 'Bot' : s.kid ? 'Kid' : '';
+    const mic = t.querySelector('.mic') as HTMLElement | null, ml = s.bot ? null : gameLook(s.id);
+    const micKey = ml ? ml.a.join(',') : '';
+    if (mic && mic.dataset.k !== micKey) { mic.dataset.k = micKey; mic.innerHTML = ml && ml.a.length >= 2 ? micSvg(String(ml.a[0]), String(ml.a[1])) : ''; mic.title = ml ? ml.name : ''; }
     const badge = t.querySelector('.badge') as HTMLElement;
     badge.textContent = !s.connected ? 'Away' : p?.done ? '✓' : '';
     badge.hidden = !badge.textContent;
