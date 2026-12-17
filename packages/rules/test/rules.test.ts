@@ -287,11 +287,125 @@ describe('Camera Charades', () => {
 });
 
 describe('every mode', () => {
-  it.each(['quip', 'fake', 'doodle', 'charades', 'odd', 'poll', 'show'])('%s plays to the end even if nobody does anything', mode => {
+  it.each(['quip', 'fake', 'doodle', 'charades', 'odd', 'poll', 'codeword', 'buzz', 'show'])('%s plays to the end even if nobody does anything', mode => {
     const t = { now: 1000 };
     const s = createGame(settings({ mode }), people(5, 2), 11, t.now);
     for (let i = 0; i < 2000 && s.phase.k !== 'over'; i++) { t.now = Math.max(t.now + 500, s.phase.until + 1); tick(s, t.now); viewFor(s, 0); viewFor(s, null, 'aud'); }
     expect(s.phase.k).toBe('over');
     expect(standings(s).length).toBe(5);
+  });
+});
+
+import { BUZZ, BUZZ_QUESTIONS, CODEWORDS } from '../src/index.js';
+describe('Codeword Crew and Buzz Off! packs', () => {
+  it('have unique ids and words, pass the filter, and cover Kids', () => {
+    expect(new Set(BUZZ.map(q => q.id)).size).toBe(BUZZ.length);
+    expect(BUZZ.filter(q => q.level === 'kids').length).toBeGreaterThanOrEqual(BUZZ_QUESTIONS * 2);
+    for (const q of BUZZ) { expect(new Set(q.a).size).toBe(4); expect(blocked(q.q)).toBe(false); }
+    expect(new Set(CODEWORDS.map(w => w.w.toLowerCase())).size).toBe(CODEWORDS.length);
+    expect(CODEWORDS.length).toBeGreaterThanOrEqual(60);
+    for (const w of CODEWORDS) { expect(w.h).toBeTruthy(); expect(blocked(w.w)).toBe(false); }
+  });
+});
+
+describe('Codeword Crew', () => {
+  it('splits two teams, hides owners from guessers, and wins on the last word', () => {
+    const t = { now: 1000 };
+    const s = createGame(settings({ mode: 'codeword' }), people(4), 5, t.now);
+    expect(s.ladder).toBe(null);
+    runTo(s, 'cwClue', t);
+    const c = s.codeword!;
+    expect(c.team.filter(x => x === 0).length).toBe(2);
+    expect(c.grid.filter(g => g.owner === c.turn).length).toBe(9);
+    expect(c.grid.filter(g => g.owner === 3).length).toBe(1);
+    const giver = c.givers[c.turn];
+    const guesser = c.team.findIndex((tm, i) => tm === c.turn && i !== giver);
+    const other = c.team.findIndex(tm => tm !== c.turn);
+    // Guessers don't see owners; the clue-giver does.
+    expect(viewFor(s, guesser).codeword!.grid.every(g => g.owner === null)).toBe(true);
+    expect(viewFor(s, giver).codeword!.grid.every(g => g.owner !== null)).toBe(true);
+    expect(viewFor(s, null, 'aud').codeword!.grid.every(g => g.owner === null)).toBe(true);
+    // Clue rules: one word, not on the board, 1 to 4.
+    expect(act(s, guesser, { t: 'cwClue', text: 'Fruit', n: 2 }, t.now).ok).toBe(false);
+    expect(act(s, giver, { t: 'cwClue', text: 'two words', n: 2 }, t.now).ok).toBe(false);
+    expect(act(s, giver, { t: 'cwClue', text: c.grid[0].w, n: 1 }, t.now).ok).toBe(false);
+    expect(act(s, giver, { t: 'cwClue', text: 'Zzzq', n: 9 }, t.now).ok).toBe(false);
+    expect(act(s, giver, { t: 'cwClue', text: 'Zzzq', n: 4 }, t.now).ok).toBe(true);
+    expect(s.phase.k).toBe('cwGuess');
+    expect(act(s, other, { t: 'cwTap', card: 0 }, t.now).ok).toBe(false);
+    const team = c.turn;
+    // Tap every own word: guesses per clue run out, so keep giving clues on this team's turns.
+    let guard = 0;
+    while (s.phase.k !== 'cwEnd' && guard++ < 60) {
+      if (s.phase.k === 'cwClue') {
+        const g = c.givers[c.turn];
+        expect(act(s, g, { t: 'cwClue', text: 'Zzzq', n: 4 }, t.now).ok).toBe(true);
+      } else if (c.turn === team) {
+        const i = c.grid.findIndex(g => g.owner === team && !g.up);
+        expect(act(s, guesser, { t: 'cwTap', card: i }, t.now).ok).toBe(true);
+      } else {
+        const og = c.team.findIndex((tm, i) => tm !== team && i !== c.givers[c.turn]);
+        expect(act(s, og, { t: 'cwPass' }, t.now).ok).toBe(true);
+      }
+    }
+    expect(c.winner).toBe(team);
+    expect(c.reason).toBe('all');
+    expect(viewFor(s, guesser).codeword!.grid.every(g => g.owner !== null)).toBe(true);
+    expect(s.scores[guesser]).toBe(9 * 100 + 1000);
+    expect(s.scores[other]).toBe(0);
+    runTo(s, 'over', t);
+  });
+
+  it('the trap word hands the win to the other team', () => {
+    const t = { now: 1000 };
+    const s = createGame(settings({ mode: 'codeword' }), people(4), 9, t.now);
+    runTo(s, 'cwClue', t);
+    const c = s.codeword!;
+    const giver = c.givers[c.turn];
+    const guesser = c.team.findIndex((tm, i) => tm === c.turn && i !== giver);
+    act(s, giver, { t: 'cwClue', text: 'Zzzq', n: 1 }, t.now);
+    act(s, guesser, { t: 'cwTap', card: c.grid.findIndex(g => g.owner === 3) }, t.now);
+    expect(c.winner).toBe(1 - c.team[guesser]);
+    expect(c.reason).toBe('trap');
+  });
+
+  it('bots play a whole game on their own', () => {
+    const t = { now: 1000 };
+    const s = createGame(settings({ mode: 'codeword' }), people(4, 4), 3, t.now);
+    for (let i = 0; i < 3000 && s.phase.k !== 'over'; i++) { t.now += 1000; tick(s, t.now); }
+    expect(s.phase.k).toBe('over');
+    expect(s.codeword!.winner).not.toBe(null);
+  });
+});
+
+describe('Buzz Off!', () => {
+  it('pays right answers by speed, the fastest gets a bonus, and plays eight questions', () => {
+    const t = { now: 1000 };
+    const s = createGame(settings({ mode: 'buzz' }), people(3), 4, t.now);
+    expect(s.ladder).toBe(null);
+    runTo(s, 'buzz', t);
+    const b = s.buzz!;
+    const wrong = (b.right + 1) % 4;
+    expect(act(s, 0, { t: 'buzz', choice: b.right }, t.now + 2000).ok).toBe(true);
+    expect(act(s, 0, { t: 'buzz', choice: wrong }, t.now + 2500).ok).toBe(false);
+    expect(viewFor(s, 1).buzz!.reveal).toBeUndefined();
+    act(s, 1, { t: 'buzz', choice: b.right }, t.now + 10000);
+    act(s, 2, { t: 'buzz', choice: wrong }, t.now + 3000);
+    tick(s, t.now + 10001); // everyone answered: reveal now
+    expect(s.phase.k).toBe('buzzReveal');
+    expect(b.first).toBe(0);
+    expect(b.points[0]).toBe(Math.round((300 + 700 * 0.9) / 10) * 10 + 250);
+    expect(b.points[1]).toBe(Math.round((300 + 700 * 0.5) / 10) * 10);
+    expect(b.points[2]).toBe(0);
+    expect(viewFor(s, 2).buzz!.reveal!.right).toBe(b.right);
+    let questions = 1;
+    for (let i = 0; i < 500 && s.phase.k !== 'over'; i++) { const before = s.si; t.now = Math.max(t.now + 500, s.phase.until + 1); tick(s, t.now); if (s.si !== before) questions++; }
+    expect(questions).toBe(BUZZ_QUESTIONS);
+    expect(s.stats[0].firsts).toBe(1);
+  });
+  it('uses Kids questions when a kid is seated', () => {
+    const p = people(2); p[1].kid = true;
+    const s = createGame(settings({ mode: 'buzz', level: 'teen' }), p, 2, 1000);
+    expect(s.buzz!.q.level).toBe('kids');
   });
 });

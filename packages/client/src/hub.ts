@@ -16,7 +16,7 @@ const tables = new Map<string, Listing>();
 let online: { id: string; name: string; fam: string | null }[] = [];
 let wired = false;
 
-/** The six game tiles. Camera Charades has no ladder: it's always casual. */
+/** The game tiles. Camera Charades, Codeword Crew and Buzz Off! have no ladder: they're always casual. */
 const TILES: { key: string; name: string; blurb: string; color: string; icon: string; mode?: Mode; ladder?: string }[] = [
   { key: 'quip', name: 'Quip Clash', blurb: 'Write the funniest answer. Two answers face off, everyone votes.', color: '#FFB238', icon: '💬', mode: 'quip', ladder: 'quip-clash' },
   { key: 'fake', name: 'Fake Out', blurb: 'Write a fake answer to a true fact. Fool the table, find the truth.', color: '#FF6B57', icon: '🎭', mode: 'fake', ladder: 'fake-out' },
@@ -24,6 +24,8 @@ const TILES: { key: string; name: string; blurb: string; color: string; icon: st
   { key: 'charades', name: 'Camera Charades', blurb: 'Act out a word on camera. Fast guesses score more.', color: '#A78BFA', icon: '🎬', mode: 'charades' },
   { key: 'odd', name: 'Odd One Out', blurb: 'One player has a different word. Give clues, catch them.', color: '#4ADE80', icon: '🕵️', mode: 'odd', ladder: 'odd-one-out' },
   { key: 'poll', name: 'Family Poll', blurb: 'Answer yes or no in secret, then guess how many said yes.', color: '#F472B6', icon: '📊', mode: 'poll', ladder: 'family-poll' },
+  { key: 'codeword', name: 'Codeword Crew', blurb: 'Two crews, one-word clues. Find your words, dodge the trap.', color: '#FF6B57', icon: '🔤', mode: 'codeword' },
+  { key: 'buzz', name: 'Buzz Off!', blurb: 'Trivia on the big screen. Your phone is the buzzer.', color: '#E11D48', icon: '🔔', mode: 'buzz' },
 ];
 
 export async function enter(m: Me) {

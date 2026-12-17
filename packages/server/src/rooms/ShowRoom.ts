@@ -14,7 +14,8 @@ import { report } from '../report.js';
 import { buildResult } from '../results.js';
 
 const MAX_AUDIENCE = 30;
-const RECONNECT_SECONDS = 60;
+// A dropped player's seat waits 5 minutes (Cade, 2026-12-17; Game-Launcher docs/COUCH.md).
+const RECONNECT_SECONDS = 300;
 const BOT_NAMES = ['Pixel', 'Biscuit', 'Noodle', 'Waffles', 'Sprocket', 'Juniper', 'Pickles', 'Comet'];
 
 interface Seat { id: string; name: string; fam: string | null; kid: boolean; bot: boolean; color: string; sessionId: string | null; connected: boolean; left: boolean }
@@ -94,7 +95,7 @@ export class ShowRoom extends Room {
       return this.changed();
     }
     if (!consented) {
-      this.system(`${seat.name} lost connection. Holding the seat for ${RECONNECT_SECONDS} seconds.`);
+      this.system(`${seat.name} lost connection. Saving the seat for ${RECONNECT_SECONDS / 60} minutes.`);
       this.changed();
       try {
         const back = await this.allowReconnection(client, RECONNECT_SECONDS);

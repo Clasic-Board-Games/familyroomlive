@@ -1,4 +1,4 @@
-// Stage and controller screens for Doodle Dupe, Camera Charades, Odd One Out and Family Poll.
+// Stage and controller screens for Doodle Dupe, Camera Charades, Odd One Out, Family Poll, Codeword Crew and Buzz Off!
 // table.ts calls newStage()/newCtrl() for these phases and wires the data-* buttons they render.
 import { CLUE_MAX, LIE_MAX, PENS, type Stroke, type View } from '@llr/rules';
 import { esc, fmt } from './ui.js';
@@ -29,13 +29,59 @@ export function introHow(game: string): string {
     case 'poll': return 'Answer a yes-or-no question in secret, then guess how many people at the table said yes. Nobody ever sees your own answer.';
     case 'doodle': return 'Draw your secret prompt on your own screen. Then everyone writes a fake title for each drawing, and you all hunt for the real one.';
     case 'charades': return 'Take turns acting out a word on your camera. No talking! Type your guesses: the faster you get it, the more you score.';
+    case 'codeword': return 'Two crews, 25 words. Each crew’s clue-giver sees which words are theirs and gives a one-word clue and a number. Find your crew’s words, and never touch the trap!';
+    case 'buzz': return 'A question and four answers on the big screen. Tap your answer on your phone: right answers score, faster ones score more, and the fastest gets a bonus.';
   }
   return '';
+}
+
+/* ------------------------------------------------------------------ Codeword Crew + Buzz Off! helpers */
+export const CREW = [{ name: 'Coral Crew', color: '#FF6B57' }, { name: 'Teal Crew', color: '#2DD4BF' }];
+const crewChip = (t: number) => `<span class="chip" style="--c:${CREW[t].color}">${CREW[t].name}</span>`;
+function cwGrid(g: View, tap: boolean): string {
+  const c = g.codeword!;
+  return `<div class="cwgrid">${c.grid.map((card, i) => {
+    const own = card.owner;
+    const cls = own == null ? '' : own === 3 ? ' trap' : own === 2 ? ' plain' : ` crew${own}`;
+    const inner = `<span class="w">${esc(card.w)}</span>${card.up && card.by != null ? `<span class="by">${esc(g.players[card.by]?.name ?? '')}</span>` : ''}${own === 3 && !card.up ? '<span class="by">trap</span>' : ''}`;
+    return tap && !card.up ? `<button class="cwcard${cls}" data-cwtap="${i}">${inner}</button>` : `<div class="cwcard${cls}${card.up ? ' up' : ''}">${inner}</div>`;
+  }).join('')}</div>`;
+}
+function cwSide(g: View): string {
+  const c = g.codeword!;
+  const team = (t: 0 | 1) => `<div class="cwteam${c.turn === t && c.winner == null ? ' on' : ''}" style="--c:${CREW[t].color}"><b>${CREW[t].name}</b><span class="cwscore">${c.found[t]} / ${c.need[t]}</span>
+    <div class="cwppl">${g.players.map((p, i) => (c.team[i] === t ? `<span class="chip" style="--c:${CREW[t].color}">${esc(p.name)}${c.givers[t] === i ? ' · clues' : ''}</span>` : '')).join('')}</div></div>`;
+  return `<div class="cwside">${team(0)}${team(1)}${c.log.length ? `<div class="cwlog">${c.log.slice().reverse().map(l => `<div><span class="dot" style="background:${CREW[l.team].color}"></span><b>${esc(l.text)}</b> ${l.n} · found ${l.got}</div>`).join('')}</div>` : ''}</div>`;
 }
 
 /* ------------------------------------------------------------------ stage */
 export function newStage(g: View, head: string, meId: string | null): string | null {
   switch (g.phase) {
+    case 'cwClue':
+    case 'cwGuess':
+    case 'cwEnd': {
+      const c = g.codeword!;
+      const t = c.turn;
+      const status = g.phase === 'cwEnd'
+        ? `<div class="cwbanner" style="--c:${CREW[c.winner ?? 0].color}">${CREW[c.winner ?? 0].name} wins! <span>${c.reason === 'trap' ? 'The other crew touched the trap.' : c.reason === 'time' ? 'Out of turns: fewer words left.' : 'Every word found.'}</span></div>`
+        : g.phase === 'cwClue'
+          ? `<div class="cwbanner" style="--c:${CREW[t].color}">${esc(g.players[c.givers[t]].name)} is thinking of a clue for ${CREW[t].name}…</div>`
+          : `<div class="cwbanner" style="--c:${CREW[t].color}">Clue: <b>${esc(c.clue?.text ?? '')}</b> ${c.clue?.n ?? ''} <span>${CREW[t].name} · ${c.left} ${c.left === 1 ? 'guess' : 'guesses'} left</span></div>`;
+      return `<div class="shead"><span class="kicker">${esc(g.segment.label)}</span><span class="step">${crewChip(0)} vs ${crewChip(1)}</span></div>
+        ${status}<div class="cwwrap">${cwGrid(g, false)}${cwSide(g)}</div>`;
+    }
+    case 'buzz':
+    case 'buzzReveal': {
+      const b = g.buzz!;
+      const r = b.reveal;
+      const letters = ['A', 'B', 'C', 'D'];
+      const pickers = (i: number) => (r ? r.picks.map((p, s) => (p === i ? s : -1)).filter(s => s >= 0) : []);
+      return `<div class="shead"><span class="kicker">${esc(g.segment.label)}</span><span class="step">${g.segment.mult > 1 ? `Points ×${g.segment.mult} · ` : ''}${r ? 'The answer' : `${b.answered} of ${g.players.length} buzzed in`}</span></div>
+        <div class="buzzq"><div class="prompt big">${esc(b.q)}</div>
+        <div class="buzzopts">${b.choices.map((c, i) => `<div class="buzzopt${r ? (i === r.right ? ' right' : ' wrong') : ''}"><span class="n">${letters[i]}</span><span class="txt">${esc(c)}</span>${r ? `<span class="votes">${chips(g, pickers(i))}</span>` : ''}</div>`).join('')}</div>
+        ${r ? `<div class="gains">${r.points.map((p, i) => (p ? `<span class="chip" style="--c:${g.players[i].color}">${esc(g.players[i].name)} ${pts(p)}${r.first === i ? ' · fastest!' : ''}</span>` : '')).join('') || '<span class="muted">Nobody got it!</span>'}</div>`
+          : `<div class="dones">${g.players.map(p => `<span class="done${p.done ? ' y' : ''}" style="--c:${p.color}">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`).join('')}</div>`}</div>`;
+    }
     case 'clue':
     case 'oddVote': {
       const o = g.odd!;
@@ -113,6 +159,40 @@ export function newCtrl(g: View, opts: { audience: boolean; pad: Pad; wrap: (s: 
   const msg = (b: string, s: string) => wrap(`<div class="cmsg"><b>${b}</b><span>${s}</span></div>`);
   const me = g.you != null ? g.players[g.you] : null;
   switch (g.phase) {
+    case 'cwClue': {
+      const c = g.codeword!;
+      if (c.amGiver && c.givers[c.turn] === g.you) {
+        return `<div class="cbody"><p class="ask">Your clue for ${CREW[c.turn].name}: one word and how many words it fits <span class="muted">(only clue-givers see the colours)</span></p>
+          <div class="cwclue"><input data-in="cw${c.log.length}" data-cwclue maxlength="${CLUE_MAX}" placeholder="One-word clue" autocomplete="off" enterkeyhint="send">
+          <div class="nums">${[1, 2, 3, 4].map(n => `<button class="nbtn" data-cwn="${n}">${n}</button>`).join('')}</div></div>
+          ${cwGrid(g, false)}</div>`;
+      }
+      if (c.amGiver) return wrap(`<p class="ask">The other crew is getting a clue. Your board:</p>${cwGrid(g, false)}`);
+      return msg(`${esc(g.players[c.givers[c.turn]].name)} is thinking of a clue…`, c.myTeam === c.turn ? 'Get ready to find your crew’s words.' : 'It’s the other crew’s turn.');
+    }
+    case 'cwGuess': {
+      const c = g.codeword!;
+      const mine = c.myTeam === c.turn && !c.amGiver && g.you != null;
+      if (!mine) return wrap(`<p class="ask">${c.amGiver && c.givers[c.turn] === g.you ? 'Your crew is guessing. No hints now!' : `${CREW[c.turn].name} is guessing.`} Clue: <b>${esc(c.clue?.text ?? '')} ${c.clue?.n ?? ''}</b></p>${cwGrid(g, false)}`);
+      return `<div class="cbody"><p class="ask">Clue: <b>${esc(c.clue?.text ?? '')} ${c.clue?.n ?? ''}</b> <span class="muted">· ${c.left} ${c.left === 1 ? 'guess' : 'guesses'} left · tap a word</span></p>
+        ${cwGrid(g, true)}<div class="row center"><button class="btn ghost" data-cwpass>End our turn</button></div></div>`;
+    }
+    case 'cwEnd': {
+      const c = g.codeword!;
+      return msg(c.myTeam != null && c.myTeam === c.winner ? 'Your crew won!' : c.myTeam != null ? 'The other crew won this one.' : `${CREW[c.winner ?? 0].name} won!`, 'Scores next.');
+    }
+    case 'buzz': {
+      const b = g.buzz!;
+      if (g.you == null) return msg('The players are buzzing in.', 'Pick your answer in your head!');
+      const letters = ['A', 'B', 'C', 'D'];
+      if (b.pick != null) return msg(`You buzzed ${letters[b.pick]}!`, 'Locked in. Wait for the answer…');
+      return `<div class="cbody"><p class="ask">${esc(b.q)}</p><div class="buzzbtns">${b.choices.map((c, i) => `<button class="buzzbtn b${i}" data-buzz="${i}"><span class="n">${letters[i]}</span>${esc(c)}</button>`).join('')}</div></div>`;
+    }
+    case 'buzzReveal': {
+      const b = g.buzz!, r = b.reveal!;
+      const mine = g.you != null ? r.points[g.you] : 0;
+      return msg(g.you == null ? `The answer: ${esc(b.choices[r.right])}` : mine ? `Right! +${fmt(mine)}${r.first === g.you ? ' · fastest!' : ''}` : b.pick == null ? 'Too slow this time!' : 'Not this one.', `The answer: ${esc(b.choices[r.right])}`);
+    }
     case 'clue': {
       const o = g.odd!;
       if (!o.word) return msg('The players are giving clues.', 'Watch the stage. You can’t vote in this game.');
