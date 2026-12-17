@@ -8,6 +8,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SignJWT, jwtVerify } from 'jose';
+import { mockLook } from './looks.js';
 
 const PORT = Number(process.env.PORT ?? 4000);
 const JWT_SECRET = new TextEncoder().encode(process.env.LAUNCHER_JWT_SECRET ?? 'dev-launcher-secret');
@@ -61,6 +62,10 @@ app.post('/dev/login', async (req, res) => {
 
 app.post('/v1/games/:game/token', guard(async (_req, res, p) => res.json({ token: await issue(p) })));
 app.get('/v1/me', guard((_req, res, p) => res.json({ id: p.id, displayName: p.name, color: '#2DD4BF', role: p.role })));
+app.get('/v1/looks', guard((req, res) => {
+  const ids = String(req.query.ids ?? '').split(',').filter(Boolean).slice(0, 20);
+  res.json({ looks: Object.fromEntries(ids.map((id) => [id, mockLook(id, (db.players as Record<string, { name?: string }>)[id]?.name ?? id)])) });
+}));
 app.get('/v1/me/settings', guard((_req, res, p) => res.json({ shared: p.shared, game: p.game })));
 app.put('/v1/me/settings', guard((req, res, p) => {
   if (req.body?.shared) Object.assign(p.shared, req.body.shared);

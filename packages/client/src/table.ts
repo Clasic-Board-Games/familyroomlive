@@ -1,4 +1,5 @@
 import type { Room } from 'colyseus.js';
+import { onLooksChange } from './cosmetics.js';
 import {
   ANSWER_MAX, GAME_INFO, LEVEL_LABEL, LIE_MAX, MODE_INFO, MODES, rankable,
   type ChatLine, type Level, type Mode, type SeatInfo, type TableSettings, type TableView, type View,
@@ -510,3 +511,5 @@ function wireCtrl(el: HTMLElement) {
   }));
 }
 
+// Living Room Live mics from the launcher Locker arrive after the first draw.
+onLooksChange(() => { if (T) render(); });

@@ -129,6 +129,9 @@ input:focus { border-color: var(--teal); }
 .botface { font-size: 40px; }
 .botface.sm { font-size: 30px; }
 .cam .cap { display: flex; justify-content: space-between; gap: 6px; padding: 5px 9px; background: rgba(10,12,30,.85); font-size: 13px; font-weight: 800; }
+.cam .cap .mic { display: flex; align-items: center; flex: none; }
+.cam .cap .mic:empty { display: none; }
+.cam .cap .mic:not(:empty) + .nm { flex: 1; }
 .cam .cap .nm { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cam .cap em { color: var(--muted); font-style: normal; font-weight: 600; }
 .cam .cap .sc { color: var(--amber); font-family: Fredoka, sans-serif; }
