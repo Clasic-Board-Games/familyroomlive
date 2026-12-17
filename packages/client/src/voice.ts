@@ -50,10 +50,21 @@ export class Voice {
 
   constructor() {
     av.onChange((now, before) => void this.applySettings(now, before));
-    // Launcher push-to-talk: hold the talk key to open the mic.
+    // Launcher party voice: while the party has the mic, the game's own mic stays off. When the
+    // player switches to the game's voice, the mic opens here (unless push-to-talk is on).
+    av.onParty((now, before) => {
+      if (!this.room) return;
+      if (av.partyHasMic && this.micOn) void this.applyMic(false);
+      else if (now.tableVoice && !before.tableVoice && !this.micOn && !this.launcherPushToTalk && !this.ownPushToTalk) void this.applyMic(true);
+      else this.emit();
+    });
+    // Launcher push-to-talk: hold the talk key to open the mic (the party's mic while the party has it,
+    // because key presses inside the game frame never reach the launcher page).
     addEventListener('keydown', e => {
       const s = av.get();
-      if (!s.pushToTalk || this.ownPushToTalk || !this.room || e.code !== s.pttKey || e.repeat || av.typing()) return;
+      if (!s.pushToTalk || this.ownPushToTalk || e.code !== s.pttKey || e.repeat || av.typing()) return;
+      if (av.partyHasMic) { e.preventDefault(); this.pttHeld = true; av.partyTalk(true); return; }
+      if (!this.room) return;
       e.preventDefault();
       this.pttHeld = true;
       void this.setMic(true);
@@ -61,11 +72,15 @@ export class Voice {
     const release = (e?: KeyboardEvent) => {
       if (!this.pttHeld || (e && e.code !== av.get().pttKey)) return;
       this.pttHeld = false;
+      if (av.partyHasMic) { av.partyTalk(false); return; }
       void this.setMic(false);
     };
     addEventListener('keyup', e => release(e));
     addEventListener('blur', () => release());
   }
+
+  /** True while the player's launcher party has the mic: the game's mic stays off and MIC can show "PARTY". */
+  get partyHasMic() { return av.partyHasMic; }
 
   /** True when the launcher's push-to-talk is on and this game doesn't run its own. */
   get launcherPushToTalk() { return av.get().pushToTalk && !this.ownPushToTalk; }
@@ -112,11 +127,13 @@ export class Voice {
       .on(RoomEvent.ParticipantConnected, () => this.refreshPeople())
       .on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => { this.videos.get(p.identity)?.remove(); this.videos.delete(p.identity); this.refreshPeople(); })
       .on(RoomEvent.LocalTrackPublished, () => this.emit())
-      .on(RoomEvent.Disconnected, () => { if (this.room === room) { this.room = null; this.key = ''; this.videos.clear(); this.emit(); } });
+      .on(RoomEvent.Disconnected, () => { if (this.room === room) { this.room = null; this.key = ''; this.videos.clear(); av.inGameVoice(false); this.emit(); } });
     await room.connect(url, token);
     await room.startAudio().catch(() => {});
     this.refreshPeople();
-    await this.setMic(opts.mic && !s.joinMuted && !(s.pushToTalk && !this.ownPushToTalk));
+    av.inGameVoice(true);
+    // In a launcher party the party keeps the mic; the player still hears this room.
+    await this.applyMic(opts.mic && !s.joinMuted && !(s.pushToTalk && !this.ownPushToTalk) && !av.partyHasMic);
     if (opts.cam && s.joinCamera) await this.setCamera(true);
   }
 
@@ -140,7 +157,7 @@ export class Voice {
     this.room = null; this.key = ''; this.micOn = false; this.camOn = false; this.localVideo?.remove(); this.localVideo = null;
     this.videos.forEach(e => e.remove()); this.videos.clear(); this.speaking.clear(); this.people = [];
     this.audio.forEach(els => els.forEach(e => e.remove())); this.audio.clear();
-    if (r) await r.disconnect();
+    if (r) { av.inGameVoice(false); await r.disconnect(); }
     this.emit();
   }
 
@@ -198,7 +215,22 @@ export class Voice {
   setBlocked(identity: string, b: boolean) { b ? this.blocked.add(identity) : this.blocked.delete(identity); this.reapply(); }
   reapply() { this.room?.remoteParticipants.forEach(p => this.applyVolume(p)); this.emit(); }
 
+  /**
+   * Turn the mic on or off (MIC buttons, hold-to-talk). While a launcher party has the mic, turning it on
+   * here means "talk at this table": the launcher hands the mic over and the party listener above opens it.
+   * Hold-to-talk (this game's own, or the launcher's talk key) talks in the party instead.
+   */
   async setMic(on: boolean) {
+    if (av.partyHasMic && this.room) {
+      if (this.ownPushToTalk || this.launcherPushToTalk) av.partyTalk(on);
+      else if (on) av.useTableVoice(true);
+      this.emit();
+      return;
+    }
+    await this.applyMic(on);
+  }
+
+  private async applyMic(on: boolean) {
     this.micOn = on;
     if (this.room) await this.room.localParticipant.setMicrophoneEnabled(on, micOptions(av.get())).catch(() => (this.micOn = false));
     this.emit();
