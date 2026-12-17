@@ -5,11 +5,12 @@
 // runs the same way: intro card, timed input on each controller, voting on the stage, a reveal, scores.
 import { FACTS, QUIPS, levelAllows, loose, type FakeFact, type Level, type QuipPrompt } from './content.js';
 import { CHARADES, DOODLES, PAIRS, POLLS, type CharadeWord, type DoodlePrompt, type PollQ, type WordPair } from './content2.js';
+import { BUZZ, CODEWORDS, type BuzzQ, type CodeWord } from './content3.js';
 import { blocked, tidy } from './filter.js';
 
-export type GameKey = 'quip' | 'fake' | 'odd' | 'poll' | 'doodle' | 'charades';
+export type GameKey = 'quip' | 'fake' | 'odd' | 'poll' | 'doodle' | 'charades' | 'codeword' | 'buzz';
 export type Mode = GameKey | 'show';
-export const MODES: Mode[] = ['quip', 'fake', 'doodle', 'charades', 'odd', 'poll', 'show'];
+export const MODES: Mode[] = ['quip', 'fake', 'doodle', 'charades', 'odd', 'poll', 'codeword', 'buzz', 'show'];
 export type Timers = 'normal' | 'relaxed';
 
 export const GAME_INFO: Record<GameKey, { name: string; ladder: string | null; min: number; max: number; blurb: string }> = {
@@ -19,6 +20,8 @@ export const GAME_INFO: Record<GameKey, { name: string; ladder: string | null; m
   charades: { name: 'Camera Charades', ladder: null, min: 3, max: 8, blurb: 'Act out a word on your camera. Faster correct guesses score more. Always casual.' },
   odd: { name: 'Odd One Out', ladder: 'odd-one-out', min: 4, max: 8, blurb: 'Everyone shares a secret word but one. Give one-word clues and catch the odd one out.' },
   poll: { name: 'Family Poll', ladder: 'family-poll', min: 3, max: 8, blurb: 'Answer a yes-or-no question in secret, then guess how many said yes.' },
+  codeword: { name: 'Codeword Crew', ladder: null, min: 4, max: 8, blurb: 'Two teams, 25 words. Your clue-giver hints with one word; find your team’s words and dodge the trap. Always casual.' },
+  buzz: { name: 'Buzz Off!', ladder: null, min: 1, max: 8, blurb: 'Trivia on the big screen, your phone is the buzzer. Fastest right answer scores most. Always casual.' },
 };
 export const MODE_INFO: Record<Mode, { name: string; ladder: string | null; min: number }> = {
   quip: { name: 'Quip Clash', ladder: 'quip-clash', min: 3 },
@@ -27,6 +30,8 @@ export const MODE_INFO: Record<Mode, { name: string; ladder: string | null; min:
   charades: { name: 'Camera Charades', ladder: null, min: 3 },
   odd: { name: 'Odd One Out', ladder: 'odd-one-out', min: 4 },
   poll: { name: 'Family Poll', ladder: 'family-poll', min: 3 },
+  codeword: { name: 'Codeword Crew', ladder: null, min: 4 },
+  buzz: { name: 'Buzz Off!', ladder: null, min: 1 },
   show: { name: 'Full show', ladder: 'night', min: 3 },
 };
 /** Ranked tables need this many people (not bots), so one vote can't decide a result. */
@@ -68,6 +73,8 @@ export function planFor(mode: Mode, people = MAX_SEATS): Segment[] {
   if (mode === 'fake') return [f(1, 1, 3), f(2, 1, 3), f(3, 2, 3)];
   if (mode === 'odd') return [1, 1, 2].map((m, i) => ({ game: 'odd', round: i + 1, final: false, mult: m, label: `Odd One Out · Round ${i + 1} of 3` }));
   if (mode === 'poll') return [1, 1, 1, 1, 2, 2].map((m, i) => ({ game: 'poll', round: i + 1, final: false, mult: m, label: `Family Poll · Question ${i + 1} of 6` }));
+  if (mode === 'codeword') return [{ game: 'codeword', round: 1, final: false, mult: 1, label: 'Codeword Crew' }];
+  if (mode === 'buzz') return Array.from({ length: BUZZ_QUESTIONS }, (_, i) => ({ game: 'buzz' as const, round: i + 1, final: false, mult: i >= BUZZ_QUESTIONS - 2 ? 2 : 1, label: `Buzz Off! · Question ${i + 1} of ${BUZZ_QUESTIONS}` }));
   if (mode === 'charades') return [{ game: 'charades', round: 1, final: false, mult: 1, label: 'Camera Charades' }];
   if (mode === 'doodle') {
     // Everyone draws once a round: two rounds for small tables, one for big ones (each drawing takes about a minute).
@@ -77,12 +84,16 @@ export function planFor(mode: Mode, people = MAX_SEATS): Segment[] {
   return [q(1, 1), q(2, 2), f(1, 1, 2), f(2, 2, 2), qf(3)];
 }
 
+/** Buzz Off! is this many questions; the last two count double. */
+export const BUZZ_QUESTIONS = 8;
 export interface Stat {
   points: number; votesWon: number; sweeps: number; fooled: number; truths: number; picksWon: number; timedOut: number; best: string; bestVotes: number;
   /** Odd One Out: votes on the odd one, rounds escaped as the odd one, steals. Family Poll: exact guesses. Charades: words guessed, guesses of your acting. Doodle: people who found your drawing. */
   caught: number; escapes: number; steals: number; exact: number; got: number; acted: number; artFound: number;
+  /** Buzz Off!: right answers, and times you were the first right answer. Codeword Crew: your team's words you found, wins. */
+  right: number; firsts: number; found: number; teamWins: number;
 }
-const newStat = (): Stat => ({ points: 0, votesWon: 0, sweeps: 0, fooled: 0, truths: 0, picksWon: 0, timedOut: 0, best: '', bestVotes: -1, caught: 0, escapes: 0, steals: 0, exact: 0, got: 0, acted: 0, artFound: 0 });
+const newStat = (): Stat => ({ points: 0, votesWon: 0, sweeps: 0, fooled: 0, truths: 0, picksWon: 0, timedOut: 0, best: '', bestVotes: -1, caught: 0, escapes: 0, steals: 0, exact: 0, got: 0, acted: 0, artFound: 0, right: 0, firsts: 0, found: 0, teamWins: 0 });
 
 export interface Matchup {
   prompt: QuipPrompt; seats: [number, number]; ans: [string, string]; auto: [boolean, boolean];
@@ -103,6 +114,14 @@ export interface CharadesState {
   order: number[]; idx: number; word: CharadeWord; skips: number; startedAt: number;
   got: { seat: number; ms: number; pts: number }[]; tries: string[][]; botAt: (number | null)[]; actorPts: number;
 }
+/** Codeword Crew: owner 0 and 1 are the teams, 2 is a bystander word, 3 is the trap. */
+export interface CodeCard { w: string; h: string; owner: 0 | 1 | 2 | 3; up: boolean; by: number | null }
+export interface CodewordState {
+  team: (0 | 1)[]; givers: [number, number]; grid: CodeCard[]; turn: 0 | 1; turns: number;
+  clue: { text: string; n: number } | null; left: number; log: { team: 0 | 1; text: string; n: number; got: number }[];
+  botAt: number; winner: 0 | 1 | null; reason: 'all' | 'trap' | 'time' | null;
+}
+export interface BuzzRound { q: BuzzQ; choices: string[]; right: number; picks: (number | null)[]; ms: (number | null)[]; startedAt: number; first: number | null; points: number[] }
 export interface FakeRound { fact: FakeFact; lies: (string | null)[]; auto: boolean[]; options: FakeOption[]; picks: (number | null)[]; aud: Record<string, number>; points: number[] }
 
 export type Phase =
@@ -126,6 +145,11 @@ export type Phase =
   | { k: 'titleReveal'; until: number }
   | { k: 'act'; until: number }
   | { k: 'actReveal'; until: number }
+  | { k: 'cwClue'; until: number }
+  | { k: 'cwGuess'; until: number }
+  | { k: 'cwEnd'; until: number }
+  | { k: 'buzz'; until: number }
+  | { k: 'buzzReveal'; until: number }
   | { k: 'scores'; until: number }
   | { k: 'over'; until: 0 };
 
@@ -152,6 +176,8 @@ export interface GameState {
   poll: PollRound | null;
   doodle: DoodleState | null;
   charades: CharadesState | null;
+  codeword: CodewordState | null;
+  buzz: BuzzRound | null;
   startedAt: number;
   endedAt: number | null;
 }
@@ -171,11 +197,16 @@ export type Action =
   | { t: 'title'; text: string }
   | { t: 'titlePick'; option: number }
   | { t: 'guess'; text: string }
-  | { t: 'skipWord' };
+  | { t: 'skipWord' }
+  | { t: 'cwClue'; text: string; n: number }
+  | { t: 'cwTap'; card: number }
+  | { t: 'cwPass' }
+  | { t: 'buzz'; choice: number };
 
 const SEC = 1000;
 const TIME: Record<string, number> = { intro: 5, writeQuip: 80, writeFinal: 50, writeFake: 45, vote: 18, reveal: 7, finalVote: 30, finalReveal: 11, pick: 25, fakeReveal: 12, scores: 8,
-  clue: 30, oddVote: 30, steal: 20, oddReveal: 10, poll: 25, pollReveal: 9, draw: 80, title: 40, titlePick: 25, titleReveal: 11, act: 60, actReveal: 7 };
+  clue: 30, oddVote: 30, steal: 20, oddReveal: 10, poll: 25, pollReveal: 9, draw: 80, title: 40, titlePick: 25, titleReveal: 11, act: 60, actReveal: 7,
+  cwClue: 75, cwGuess: 90, cwEnd: 12, buzz: 20, buzzReveal: 8 };
 
 /* ------------------------------------------------------------------ random (seeded, kept in state) */
 function rand(s: GameState): number {
@@ -206,7 +237,7 @@ export function createGame(settings: TableSettings, players: Player[], seed: num
     players: players.map((p, i) => ({ ...p, color: p.color || COLORS[i % COLORS.length] })),
     scores: players.map(() => 0), before: players.map(() => 0), stats: players.map(newStat),
     plan: planFor(settings.mode, humans(players)), si: 0, phase: { k: 'intro', until: 0 }, rng: seed | 0, seed: seed | 0, used: [],
-    assign: [], matchups: [], final: null, fake: null, odd: null, poll: null, doodle: null, charades: null, startedAt: now, endedAt: null,
+    assign: [], matchups: [], final: null, fake: null, odd: null, poll: null, doodle: null, charades: null, codeword: null, buzz: null, startedAt: now, endedAt: null,
   };
   enterSegment(s, now);
   return s;
@@ -276,8 +307,18 @@ function enterSegment(s: GameState, now: number) {
   const seg = segment(s);
   const n = s.players.length;
   s.before = [...s.scores];
-  s.matchups = []; s.final = null; s.fake = null; s.odd = null; s.poll = null; s.doodle = null; s.charades = null; s.assign = s.players.map(() => []);
-  if (seg.game === 'odd') {
+  s.matchups = []; s.final = null; s.fake = null; s.odd = null; s.poll = null; s.doodle = null; s.charades = null; s.codeword = null; s.buzz = null; s.assign = s.players.map(() => []);
+  if (seg.game === 'codeword') {
+    s.codeword = newCodeword(s);
+  } else if (seg.game === 'buzz') {
+    const pool = BUZZ.filter(q => levelAllows(s.level, q.level) && !s.used.includes(q.id));
+    const q = pool.length ? pickOne(s, pool) : pickOne(s, BUZZ.filter(x => levelAllows(s.level, x.level)));
+    s.used.push(q.id);
+    const order = shuffle(s, [0, 1, 2, 3]);
+    s.buzz = { q, choices: order.map(i => q.a[i]), right: order.indexOf(0), picks: s.players.map(() => null), ms: s.players.map(() => null), startedAt: 0, first: null, points: s.players.map(() => 0) };
+    // After the first question, go straight to the next one: the intro card shows once.
+    if (seg.round > 1) { startBuzz(s, now); botMoves(s); return; }
+  } else if (seg.game === 'odd') {
     const pool = PAIRS.filter(p => levelAllows(s.level, p.level) && !s.used.includes(p.id));
     const pair = pool.length ? pickOne(s, pool) : pickOne(s, PAIRS.filter(p => levelAllows(s.level, p.level)));
     s.used.push(pair.id);
@@ -322,7 +363,7 @@ export interface ActResult { ok: boolean; error?: string }
 const fail = (error: string): ActResult => ({ ok: false, error });
 
 /** A seated player's action. Bots act through botMoves(). */
-export function act(s: GameState, seat: number, a: Action): ActResult {
+export function act(s: GameState, seat: number, a: Action, now = Date.now()): ActResult {
   const p = s.players[seat];
   if (!p) return fail('You are not playing at this table');
   const ph = s.phase;
@@ -465,6 +506,45 @@ export function act(s: GameState, seat: number, a: Action): ActResult {
       c.skips--; c.word = freshCharade(s); c.tries = s.players.map(() => []);
       return { ok: true };
     }
+    case 'cwClue': {
+      const c = s.codeword;
+      if (ph.k !== 'cwClue' || !c || c.givers[c.turn] !== seat) return fail('Not now');
+      const text = tidy(a.text, CLUE_MAX).replace(/[.!?,]+$/, '');
+      const n = Math.round(Number(a.n));
+      if (!text) return fail('Type a clue first');
+      if (/\s/.test(text)) return fail('Just one word');
+      if (!(n >= 1 && n <= 4)) return fail('Pick how many words it fits: 1 to 4');
+      const t = loose(text);
+      if (c.grid.some(g => !g.up && (loose(g.w) === t || (t.length >= 3 && (loose(g.w).includes(t) || t.includes(loose(g.w))))))) return fail('That’s too close to a word on the board. Try another clue.');
+      if (blocked(text, { teen })) return fail('The family filter blocked that clue. Try another.');
+      giveClue(s, text, n, now);
+      return { ok: true };
+    }
+    case 'cwTap': {
+      const c = s.codeword;
+      if (ph.k !== 'cwGuess' || !c) return fail('Not now');
+      if (c.team[seat] !== c.turn) return fail('It’s the other team’s turn');
+      if (c.givers[c.turn] === seat) return fail('Clue-givers don’t guess');
+      const card = c.grid[Number(a.card)];
+      if (!card || card.up) return fail('Pick a word that’s still face down');
+      tapCard(s, Number(a.card), seat, now);
+      return { ok: true };
+    }
+    case 'cwPass': {
+      const c = s.codeword;
+      if (ph.k !== 'cwGuess' || !c || c.team[seat] !== c.turn || c.givers[c.turn] === seat) return fail('Not now');
+      endTurn(s, now);
+      return { ok: true };
+    }
+    case 'buzz': {
+      const b = s.buzz;
+      if (ph.k !== 'buzz' || !b) return fail('Not now');
+      if (b.picks[seat] != null) return fail('You already buzzed in');
+      const choice = Number(a.choice);
+      if (!(choice >= 0 && choice < b.choices.length)) return fail('Pick an answer');
+      b.picks[seat] = choice; b.ms[seat] = Math.max(0, now - b.startedAt);
+      return { ok: true };
+    }
     case 'pick': {
       if (ph.k !== 'pick' || !s.fake) return fail('Not now');
       const o = s.fake.options[Number(a.option)];
@@ -528,6 +608,11 @@ export function botMoves(s: GameState) {
     } else if (ph.k === 'poll' && s.poll) {
       s.poll.yes[seat] = rand(s) < 0.5;
       s.poll.guess[seat] = Math.floor(rand(s) * (s.players.length + 1));
+    } else if (ph.k === 'buzz' && s.buzz && s.buzz.picks[seat] == null) {
+      // Bots get it right about 60% of the time, 4 to 16 seconds in (a pretend time, so they never hold the table up).
+      const b = s.buzz;
+      b.picks[seat] = rand(s) < 0.6 ? b.right : Math.floor(rand(s) * b.choices.length);
+      b.ms[seat] = Math.round(4000 + rand(s) * 12000);
     } else if (ph.k === 'title' && s.doodle && s.doodle.order[s.doodle.idx] !== seat && !s.doodle.fakes[seat]) {
       const d = s.doodle;
       const used = new Set(d.fakes.filter(Boolean).map(l => loose(l!)));
@@ -567,6 +652,8 @@ function waitingOn(s: GameState): number[] {
     else if (ph.k === 'oddVote' && s.odd) done = s.odd.votes[seat] != null;
     else if (ph.k === 'steal' && s.odd) done = seat !== s.odd.odd || s.odd.steal != null;
     else if (ph.k === 'poll' && s.poll) done = s.poll.yes[seat] != null && s.poll.guess[seat] != null;
+    else if (ph.k === 'buzz' && s.buzz) done = s.buzz.picks[seat] != null;
+    else if (ph.k === 'cwClue' && s.codeword) done = s.codeword.givers[s.codeword.turn] !== seat;
     else if (ph.k === 'draw' && s.doodle) done = !!s.doodle.drawings[seat];
     else if (ph.k === 'title' && s.doodle) done = s.doodle.order[s.doodle.idx] === seat || !!s.doodle.fakes[seat];
     else if (ph.k === 'titlePick' && s.doodle) done = s.doodle.order[s.doodle.idx] === seat || s.doodle.picks[seat] != null || s.doodle.options.every(o => o.by.includes(seat));
@@ -576,7 +663,7 @@ function waitingOn(s: GameState): number[] {
 }
 /** Seats (people) the current phase still waits for. */
 export const pending = waitingOn;
-const INPUT = new Set<Phase['k']>(['write', 'vote', 'finalVote', 'pick', 'clue', 'oddVote', 'steal', 'poll', 'draw', 'title', 'titlePick', 'act']);
+const INPUT = new Set<Phase['k']>(['write', 'vote', 'finalVote', 'pick', 'clue', 'oddVote', 'steal', 'poll', 'draw', 'title', 'titlePick', 'act', 'buzz']);
 const inputPhase = (k: Phase['k']) => INPUT.has(k);
 
 /**
@@ -591,6 +678,16 @@ export function tick(s: GameState, now: number, connected: (seat: number) => boo
     const c = s.charades;
     c.botAt.forEach((at, seat) => { if (at != null && now >= at) { c.botAt[seat] = null; charadeGot(s, seat, now); changed = true; } });
   }
+  if (s.codeword && (ph.k === 'cwClue' || ph.k === 'cwGuess') && s.codeword.botAt && now >= s.codeword.botAt) {
+    s.codeword.botAt = 0;
+    codewordBot(s, now);
+    return true;
+  }
+  if (s.codeword && ph.k === 'cwClue' && !connected(s.codeword.givers[s.codeword.turn]) && now < ph.until) {
+    // The clue-giver dropped: a bot-style clue keeps the game going.
+    codewordBot(s, now, true);
+    return true;
+  }
   const waiting = inputPhase(ph.k) ? waitingOn(s).filter(connected) : [];
   if (now < ph.until && !(inputPhase(ph.k) && waiting.length === 0)) return changed;
   advance(s, now);
@@ -602,6 +699,8 @@ function advance(s: GameState, now: number) {
   const seg = segment(s);
   switch (ph.k) {
     case 'intro':
+      if (s.codeword) { startClue(s, now); break; }
+      if (s.buzz) { startBuzz(s, now); break; }
       if (s.odd) s.phase = { k: 'clue', until: now + dur(s, 'clue') };
       else if (s.poll) s.phase = { k: 'poll', until: now + dur(s, 'poll') };
       else if (s.doodle) s.phase = { k: 'draw', until: now + dur(s, 'draw') };
@@ -687,6 +786,26 @@ function advance(s: GameState, now: number) {
       scoreFinal(s, seg.mult);
       s.phase = { k: 'finalReveal', until: now + dur(s, 'finalReveal') };
       break;
+    case 'cwClue':
+      // Time ran out on the clue: the turn passes.
+      if (!s.players[s.codeword!.givers[s.codeword!.turn]].bot) s.stats[s.codeword!.givers[s.codeword!.turn]].timedOut++;
+      endTurn(s, now);
+      break;
+    case 'cwGuess':
+      endTurn(s, now);
+      break;
+    case 'cwEnd':
+      s.phase = { k: 'scores', until: now + dur(s, 'scores') };
+      break;
+    case 'buzz':
+      scoreBuzz(s, seg.mult);
+      s.phase = { k: 'buzzReveal', until: now + dur(s, 'buzzReveal') };
+      break;
+    case 'buzzReveal':
+      // Straight on to the next question, with a score card halfway and at the end.
+      if (s.si + 1 < s.plan.length && seg.round !== BUZZ_QUESTIONS / 2) { s.si++; enterSegment(s, now); return; }
+      s.phase = { k: 'scores', until: now + dur(s, 'scores') };
+      break;
     case 'pollReveal':
       // Family Poll moves straight to the next question, with a score card after question 3 and at the end.
       if (s.si + 1 < s.plan.length && seg.round !== 3) { s.si++; enterSegment(s, now); return; }
@@ -711,7 +830,7 @@ function advance(s: GameState, now: number) {
 
 /** Skip the rest of a reveal or score card (host button). Input phases can't be skipped. */
 export function skip(s: GameState, now: number): boolean {
-  if (!['intro', 'reveal', 'finalReveal', 'fakeReveal', 'scores', 'oddReveal', 'pollReveal', 'titleReveal', 'actReveal'].includes(s.phase.k)) return false;
+  if (!['intro', 'reveal', 'finalReveal', 'fakeReveal', 'scores', 'oddReveal', 'pollReveal', 'titleReveal', 'actReveal', 'cwEnd', 'buzzReveal'].includes(s.phase.k)) return false;
   advance(s, now);
   return true;
 }
@@ -882,6 +1001,126 @@ function charadeGot(s: GameState, seat: number, now: number) {
   s.stats[c.order[c.idx]].acted++;
 }
 
+/* ------------------------------------------------------------------ Codeword Crew */
+const CW_MAX_TURNS = 16;
+function newCodeword(s: GameState): CodewordState {
+  // Teams: alternate seats in a shuffled order, so each team gets people and bots evenly.
+  const order = shuffle(s, s.players.map((_, i) => i));
+  const team: (0 | 1)[] = s.players.map(() => 0);
+  order.forEach((seat, k) => { team[seat] = (k % 2) as 0 | 1; });
+  // Clue-giver: a person on each team if there is one (bots give simple clues).
+  const giver = (t: 0 | 1) => order.find(i => team[i] === t && !s.players[i].bot) ?? order.find(i => team[i] === t)!;
+  const words = shuffle(s, [...CODEWORDS]).slice(0, 25);
+  const first: 0 | 1 = rand(s) < 0.5 ? 0 : 1;
+  const owners: (0 | 1 | 2 | 3)[] = [...Array(9).fill(first), ...Array(8).fill(1 - first), ...Array(7).fill(2), 3];
+  shuffle(s, owners);
+  return {
+    team, givers: [giver(0), giver(1)], grid: words.map((w, i) => ({ w: w.w, h: w.h, owner: owners[i], up: false, by: null })),
+    turn: first, turns: 0, clue: null, left: 0, log: [], botAt: 0, winner: null, reason: null,
+  };
+}
+const teamHumans = (s: GameState, t: 0 | 1, guessersOnly: boolean) => s.players.filter((p, i) => !p.bot && s.codeword!.team[i] === t && (!guessersOnly || s.codeword!.givers[t] !== i)).length;
+function startClue(s: GameState, now: number) {
+  const c = s.codeword!;
+  c.clue = null; c.left = 0;
+  c.botAt = s.players[c.givers[c.turn]].bot ? now + 2500 : 0;
+  s.phase = { k: 'cwClue', until: now + dur(s, 'cwClue') };
+}
+function giveClue(s: GameState, text: string, n: number, now: number) {
+  const c = s.codeword!;
+  c.clue = { text, n }; c.left = n + 1;
+  c.log.push({ team: c.turn, text, n, got: 0 });
+  // Bots guess for a team with no people guessing.
+  c.botAt = teamHumans(s, c.turn, true) ? 0 : now + 3000;
+  s.phase = { k: 'cwGuess', until: now + dur(s, 'cwGuess') };
+}
+function tapCard(s: GameState, i: number, seat: number, now: number) {
+  const c = s.codeword!;
+  const card = c.grid[i];
+  card.up = true; card.by = seat;
+  const mult = segment(s).mult;
+  if (card.owner === c.turn) {
+    c.log[c.log.length - 1].got++;
+    s.stats[seat].found++;
+    s.players.forEach((_, p) => { if (c.team[p] === c.turn) award(s, p, 100 * mult); });
+    if (c.grid.every(g => g.owner !== c.turn || g.up)) return winCodeword(s, c.turn, 'all', now);
+    c.left--;
+    if (c.left <= 0) return endTurn(s, now);
+    if (c.botAt) c.botAt = now + 2500;
+    return;
+  }
+  if (card.owner === 3) return winCodeword(s, (1 - c.turn) as 0 | 1, 'trap', now);
+  if (card.owner !== 2) {
+    // The other team's word: it counts for them.
+    s.players.forEach((_, p) => { if (c.team[p] === card.owner) award(s, p, 100 * mult); });
+    if (c.grid.every(g => g.owner !== card.owner || g.up)) return winCodeword(s, card.owner as 0 | 1, 'all', now);
+  }
+  endTurn(s, now);
+}
+function endTurn(s: GameState, now: number) {
+  const c = s.codeword!;
+  c.turns++;
+  if (c.turns >= CW_MAX_TURNS) {
+    // Out of turns: the team with fewer words left wins (the starting team on a tie, since it had one more to find).
+    const left = (t: number) => c.grid.filter(g => g.owner === t && !g.up).length;
+    const start = c.grid.filter(g => g.owner === 0).length === 9 ? 0 : 1;
+    return winCodeword(s, left(0) < left(1) ? 0 : left(1) < left(0) ? 1 : (1 - start) as 0 | 1, 'time', now);
+  }
+  c.turn = (1 - c.turn) as 0 | 1;
+  startClue(s, now);
+}
+function winCodeword(s: GameState, team: 0 | 1, reason: 'all' | 'trap' | 'time', now: number) {
+  const c = s.codeword!;
+  c.winner = team; c.reason = reason; c.botAt = 0; c.clue = null;
+  const mult = segment(s).mult;
+  s.players.forEach((_, p) => { if (c.team[p] === team) { award(s, p, 1000 * mult); s.stats[p].teamWins++; } });
+  s.phase = { k: 'cwEnd', until: now + dur(s, 'cwEnd') };
+}
+/** A bot (or a dropped clue-giver's stand-in) gives a one-word clue from the pack's hint, or makes one guess. */
+function codewordBot(s: GameState, now: number, forGiver = false) {
+  const c = s.codeword!;
+  const ph = s.phase.k;
+  const onBoard = (t: string) => c.grid.some(g => !g.up && loose(g.w) === loose(t));
+  if (ph === 'cwClue' || forGiver) {
+    const mine = shuffle(s, c.grid.filter(g => g.owner === c.turn && !g.up));
+    const pick = mine.find(g => !onBoard(g.h)) ?? mine[0];
+    const fits = mine.filter(g => g.h === pick.h).length;
+    giveClue(s, onBoard(pick.h) ? 'Hmm' : pick.h, Math.max(1, Math.min(4, fits)), now);
+    return;
+  }
+  if (ph !== 'cwGuess' || !c.clue) return;
+  const down = c.grid.map((g, i) => ({ g, i })).filter(x => !x.g.up);
+  const match = down.filter(x => loose(x.g.h) === loose(c.clue!.text));
+  const guesser = s.players.findIndex((_, i) => c.team[i] === c.turn && c.givers[c.turn] !== i) ;
+  const who = guesser >= 0 ? guesser : c.givers[c.turn];
+  // Bots trust a matching hint; with no match they take one careful guess and stop.
+  if (match.length) tapCard(s, pickOne(s, match).i, who, now);
+  else if (c.log[c.log.length - 1].got === 0 && rand(s) < 0.7) tapCard(s, pickOne(s, down).i, who, now);
+  else endTurn(s, now);
+}
+
+/* ------------------------------------------------------------------ Buzz Off! */
+function startBuzz(s: GameState, now: number) {
+  s.buzz!.startedAt = now;
+  s.phase = { k: 'buzz', until: now + dur(s, 'buzz') };
+}
+/** Buzz Off!: a right answer earns 300 plus up to 700 for speed; the fastest right answer gets 250 more. */
+function scoreBuzz(s: GameState, mult: number) {
+  const b = s.buzz!;
+  const len = dur(s, 'buzz');
+  let best: number | null = null;
+  b.picks.forEach((p, seat) => {
+    if (p == null) { if (!s.players[seat].bot) s.stats[seat].timedOut++; return; }
+    if (p !== b.right) return;
+    const ms = b.ms[seat] ?? len;
+    b.points[seat] = Math.round((300 + 700 * Math.max(0, 1 - ms / len)) / 10) * 10 * mult;
+    s.stats[seat].right++;
+    if (best == null || ms < (b.ms[best] ?? len)) best = seat;
+  });
+  if (best != null) { b.first = best; b.points[best] += 250 * mult; s.stats[best].firsts++; }
+  b.points.forEach((pts, seat) => award(s, seat, pts));
+}
+
 /* ------------------------------------------------------------------ results */
 export interface Standing { seat: number; place: number; score: number }
 /** Places by score; equal scores share a place. */
@@ -915,6 +1154,14 @@ export interface View {
     actor: number; n: number; of: number; cat: string; words: number; word: string | null; skips: number;
     got: { seat: number; ms: number; pts: number }[]; tries: string[]; iGot: boolean; reveal?: { word: string; actorPts: number };
   };
+  codeword?: {
+    team: (0 | 1)[]; givers: [number, number]; turn: 0 | 1; myTeam: 0 | 1 | null; amGiver: boolean;
+    /** owner is only shown to clue-givers, for turned-over cards, and at the end. */
+    grid: { w: string; owner: 0 | 1 | 2 | 3 | null; up: boolean; by: number | null }[];
+    clue: { text: string; n: number } | null; left: number; log: { team: 0 | 1; text: string; n: number; got: number }[];
+    found: [number, number]; need: [number, number]; winner: 0 | 1 | null; reason: 'all' | 'trap' | 'time' | null;
+  };
+  buzz?: { q: string; choices: string[]; n: number; of: number; pick: number | null; answered: number; reveal?: { right: number; picks: (number | null)[]; ms: (number | null)[]; first: number | null; points: number[] } };
   standings?: Standing[];
   stats?: Stat[];
 }
@@ -1015,6 +1262,24 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
       skips: c.skips, got: c.got, tries: seat != null ? c.tries[seat] : [], iGot: seat != null && c.got.some(g => g.seat === seat),
     };
     if (ph.k === 'actReveal') v.charades.reveal = { word: c.word.word, actorPts: c.actorPts };
+  }
+  if (s.codeword) {
+    const c = s.codeword;
+    const amGiver = seat != null && c.givers.includes(seat);
+    const showAll = amGiver || c.winner != null;
+    const count = (t: number, up: boolean) => c.grid.filter(g => g.owner === t && (!up || g.up)).length;
+    v.codeword = {
+      team: c.team, givers: c.givers, turn: c.turn, myTeam: seat != null ? c.team[seat] : null, amGiver,
+      grid: c.grid.map(g => ({ w: g.w, owner: showAll || g.up ? g.owner : null, up: g.up, by: g.by })),
+      clue: c.clue, left: c.left, log: c.log.slice(-8), found: [count(0, true), count(1, true)], need: [count(0, false), count(1, false)],
+      winner: c.winner, reason: c.reason,
+    };
+  }
+  if (s.buzz) {
+    const b = s.buzz;
+    const seg = segment(s);
+    v.buzz = { q: b.q.q, choices: b.choices, n: seg.round, of: BUZZ_QUESTIONS, pick: seat != null ? b.picks[seat] : null, answered: b.picks.filter(x => x != null).length };
+    if (ph.k === 'buzzReveal' || ph.k === 'scores') v.buzz.reveal = { right: b.right, picks: b.picks, ms: b.ms, first: b.first, points: b.points };
   }
   if (ph.k === 'scores' || ph.k === 'over') v.standings = standings(s);
   if (ph.k === 'over') v.stats = s.stats;

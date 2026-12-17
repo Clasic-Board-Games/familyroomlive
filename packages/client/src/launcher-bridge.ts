@@ -8,6 +8,10 @@
 //                     members: everyone in the family, with their launcher avatar
 //                     invites: friends invited to this table (status sent | later | joined | declined)
 // A friend who accepts an invite opens the game with #join=<table id> in the address.
+// Couch play (Game-Launcher docs/COUCH.md): #watch=<table id> means watch that table from a
+// spectator seat (a friend's Watch button, or a TV); #tv=1 means this is a TV across the room,
+// so the body gets the class tv-mode (big shared board, no controls). Report status 'over' when
+// the game ends with you still at the table (starts the "What's next?" vote) and host: true for the host.
 // Same file in every game repo; the launcher side is public/friends.js in Game-Launcher
 // (docs/LAUNCHER_SYNC.md, "Who's at the table").
 
@@ -15,7 +19,7 @@ export interface LobbyPerson { id: string; name: string; color: string; initial:
 export interface LobbyInvite extends LobbyPerson {
   inviteId: string; status: 'sent' | 'later' | 'joined' | 'declined'; invitedBy: { id: string; name: string }; expiresAt: number;
 }
-export interface TableReport { id: string; name?: string; status: 'waiting' | 'playing'; openSeats?: number }
+export interface TableReport { id: string; name?: string; status: 'waiting' | 'playing' | 'over'; openSeats?: number; host?: boolean }
 
 const framed = (() => { try { return window.parent !== window; } catch { return true; } })();
 const listeners = new Set<() => void>();
@@ -26,6 +30,7 @@ let current: TableReport | null = null;
 let lastSent = '';
 let connected = false;
 let joinAsk: string | null = null;
+let watchAsk: string | null = null;
 
 const safeSrc = (u: unknown) => (typeof u === 'string' && /^(data:image\/|https?:\/\/|\/)/.test(u) ? esc(u) : '');
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -61,14 +66,19 @@ window.addEventListener('message', e => {
   }
 });
 
-/** Read and remove #join=<table id> (or &join=) from the address. */
-function readJoin(): string | null {
-  const m = /(?:^#|&)join=([^&]+)/.exec(location.hash);
+/** Read and remove #<key>=<value> (or &<key>=) from the address. */
+function readHash(key: string): string | null {
+  const m = new RegExp(`(?:^#|&)${key}=([^&]+)`).exec(location.hash);
   if (!m) return null;
-  history.replaceState(null, '', location.pathname + location.search + (location.hash.replace(/(^#|&)join=[^&]+/, '').replace(/^#&/, '#').replace(/^#$/, '')));
+  history.replaceState(null, '', location.pathname + location.search + (location.hash.replace(new RegExp(`(^#|&)${key}=[^&]+`), '').replace(/^#&/, '#').replace(/^#$/, '')));
   try { return decodeURIComponent(m[1]); } catch { return null; }
 }
-joinAsk = readJoin();
+joinAsk = readHash('join');
+watchAsk = readHash('watch');
+const tvMode = readHash('tv') === '1';
+if (tvMode) document.documentElement.classList.add('tv-mode');
+if (tvMode && document.body) document.body.classList.add('tv-mode');
+else if (tvMode) document.addEventListener('DOMContentLoaded', () => document.body.classList.add('tv-mode'));
 post({ type: 'hello' });
 
 export const bridge = {
@@ -78,10 +88,14 @@ export const bridge = {
 
   /** The table id from a friend's invite, once: join it right after the lobby connects. */
   takeJoin(): string | null { const j = joinAsk; joinAsk = null; return j; },
+  /** The table id to watch from a spectator seat (Watch button or a TV), once. */
+  takeWatch(): string | null { const w = watchAsk; watchAsk = null; return w; },
+  /** True on a paired TV: show the shared board big, no hand, no controls. */
+  get isTv() { return tvMode; },
 
   /** Tell the launcher which table you sit at (null when you leave it). Safe to call on every render. */
   setTable(t: TableReport | null) {
-    current = t ? { id: String(t.id), name: t.name, status: t.status, openSeats: t.openSeats } : null;
+    current = t ? { id: String(t.id), name: t.name, status: t.status, openSeats: t.openSeats, ...(t.host ? { host: true } : {}) } : null;
     const key = JSON.stringify(current);
     if (key === lastSent) return;
     lastSent = key;
@@ -142,6 +156,7 @@ const css = `
 .lb-dots::after{content:'';animation:lb-dots 1.4s steps(4,end) infinite}
 @keyframes lb-dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
 .lb-invite-btn{cursor:pointer}
+.tv-mode .lb-invite-btn{display:none}
 `;
 const style = document.createElement('style');
 style.textContent = css;
