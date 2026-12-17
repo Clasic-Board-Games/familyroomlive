@@ -471,3 +471,48 @@ input:focus { border-color: var(--teal); }
    shows the stage and cameras big. The controller, chat and buttons stay on the phones. */
 .tv-mode #ctrl, .tv-mode #chat, .tv-mode #chatFab, .tv-mode #leaveBtn, .tv-mode #micBtn, .tv-mode #camBtn, .tv-mode #tableAv { display: none !important; }
 .tv-mode body, body.tv-mode { cursor: none; }
+
+/* ---------- Codeword Crew ---------- */
+.cwbanner { margin: 6px 0 12px; padding: 10px 16px; border-radius: 14px; background: color-mix(in srgb, var(--c) 22%, transparent); border: 3px solid var(--c); font: 600 22px Fredoka, sans-serif; }
+.cwbanner span { font: 700 14px Nunito, sans-serif; opacity: .8; margin-left: 8px; }
+.cwwrap { display: grid; grid-template-columns: 1fr 240px; gap: 16px; align-items: start; }
+.cwgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.cbody .cwcard { min-height: 40px; font-size: 15px; }
+.cwbanner { font-size: 19px !important; padding: 7px 14px !important; margin: 4px 0 8px !important; }
+.cwcard { position: relative; min-height: 46px; border-radius: 12px; border: 3px solid #E4DCC8; background: #FFF8EE; color: #1F2340; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px 4px; font: 600 clamp(13px, 1.5vw, 19px)/1.1 Fredoka, sans-serif; text-align: center; cursor: default; }
+button.cwcard { cursor: pointer; }
+button.cwcard:hover { border-color: var(--teal); }
+.cwcard .by { font: 800 10px Nunito, sans-serif; text-transform: uppercase; letter-spacing: .04em; opacity: .85; }
+.cwcard.crew0 { border-color: #FF6B57; }
+.cwcard.crew1 { border-color: #2DD4BF; }
+.cwcard.plain { border-color: #C9B999; }
+.cwcard.trap { border-color: #1F2340; box-shadow: inset 0 0 0 2px #1F2340; }
+.cwcard.up.crew0 { background: #FF6B57; color: #fff; }
+.cwcard.up.crew1 { background: #2DD4BF; color: #0A4F49; }
+.cwcard.up.plain { background: #E8DFCC; color: #565B7A; }
+.cwcard.up.trap { background: #1F2340; color: #FFF8EE; }
+.cwside { display: flex; flex-direction: column; gap: 10px; }
+.cwteam { border-radius: 14px; padding: 10px 12px; border: 3px solid transparent; background: color-mix(in srgb, var(--c) 14%, transparent); }
+.cwteam.on { border-color: var(--c); }
+.cwteam b { font: 600 18px Fredoka, sans-serif; }
+.cwscore { float: right; font: 600 18px Fredoka, sans-serif; }
+.cwppl { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.cwlog { font-size: 13px; display: flex; flex-direction: column; gap: 4px; opacity: .9; }
+.cwlog .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.cwclue { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.cwclue input { flex: 1 1 180px; min-height: 46px; border-radius: 12px; border: 3px solid var(--line); padding: 0 12px; font: 600 18px Fredoka, sans-serif; }
+@media (max-width: 760px) { .cwwrap { grid-template-columns: 1fr; } .cwcard { min-height: 48px; } }
+
+/* ---------- Buzz Off! ---------- */
+.buzzq { display: flex; flex-direction: column; gap: 14px; }
+.buzzopts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.buzzopt { display: flex; align-items: center; gap: 12px; background: #fff; color: #1F2340; border-radius: 14px; padding: 14px 16px; border: 3px solid #E4DCC8; font: 600 22px Fredoka, sans-serif; }
+.buzzopt .n { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #E11D48; color: #fff; display: grid; place-items: center; font-size: 18px; }
+.buzzopt .votes { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+.buzzopt.right { border-color: #16A34A; background: #DCFCE7; }
+.buzzopt.wrong { opacity: .55; }
+.buzzbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.buzzbtn { min-height: 84px; border-radius: 18px; border: 0; color: #fff; font: 600 20px/1.15 Fredoka, sans-serif; display: flex; align-items: center; gap: 10px; padding: 10px 14px; text-align: left; cursor: pointer; box-shadow: 0 6px 0 rgba(0,0,0,.25); }
+.buzzbtn:active { transform: translateY(3px); box-shadow: 0 3px 0 rgba(0,0,0,.25); }
+.buzzbtn .n { flex: none; width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.25); display: grid; place-items: center; }
+.buzzbtn.b0 { background: #E11D48; } .buzzbtn.b1 { background: #2563EB; } .buzzbtn.b2 { background: #D97706; } .buzzbtn.b3 { background: #059669; }

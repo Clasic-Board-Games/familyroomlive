@@ -222,16 +222,18 @@ function render() {
   cams();
   const ck = JSON.stringify([T.status, T.you, T.host, T.youAudience, T.settings, T.seats.length, ctrlData(g), [...editing]]);
   if (ck !== ctrlKey) { ctrlKey = ck; paintCtrl(!g ? waitingCtrl() : ctrl(g)); }
-  $('.centre').classList.toggle('input', !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad'));
+  $('.centre').classList.toggle('input', !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad, #ctrl [data-buzz], #ctrl [data-cwtap], #ctrl [data-cwclue]'));
 }
 
-const stageData = (g: View | null) => g && { p: g.phase, si: g.si, m: g.matchup, f: g.final, k: g.fake, s: g.standings, w: g.waiting, d: g.players.map(p => [p.done, p.score]), o: g.odd, q: g.poll, dd: g.doodle && { ...g.doodle, drawing: g.doodle.drawing?.length ?? 0 }, c: g.charades };
+const stageData = (g: View | null) => g && { p: g.phase, si: g.si, m: g.matchup, f: g.final, k: g.fake, s: g.standings, w: g.waiting, d: g.players.map(p => [p.done, p.score]), o: g.odd, q: g.poll, dd: g.doodle && { ...g.doodle, drawing: g.doodle.drawing?.length ?? 0 }, c: g.charades, cw: g.codeword, bz: g.buzz };
 const ctrlData = (g: View | null) => g && {
   p: g.phase, si: g.si, w: g.write, m: g.matchup && [g.matchup.n, g.matchup.vote, g.matchup.canVote, !!g.matchup.reveal], f: g.final && [g.final.picks, g.final.answers.length, !!g.final.reveal], k: g.fake && [g.fake.pick, g.fake.options.length, !!g.fake.reveal],
   o: g.odd && [g.odd.word, g.odd.clueN, g.odd.myClue, g.odd.myVote, g.odd.amOdd, g.phase === 'oddVote' ? g.odd.clues : 0, !!g.odd.reveal],
   q: g.poll && [g.poll.yes, g.poll.guess, g.poll.n, !!g.poll.reveal],
   dd: g.doodle && [g.doodle.prompt, g.doodle.drawn, g.doodle.n, g.doodle.artist, g.doodle.myFake, g.doodle.pick, g.doodle.options.length, !!g.doodle.points],
   c: g.charades && [g.charades.n, g.charades.actor, g.charades.word, g.charades.skips, g.charades.iGot, g.charades.tries, g.charades.actor === g.you ? g.charades.got.length : 0],
+  cw: g.codeword && [g.codeword.turn, g.codeword.clue, g.codeword.left, g.codeword.grid.map(c => [c.up, c.owner]), g.codeword.winner],
+  bz: g.buzz && [g.buzz.n, g.buzz.pick, !!g.buzz.reveal],
 };
 
 /** Replace the controller, keeping whatever the player was typing. */
@@ -491,6 +493,14 @@ function wireCtrl(el: HTMLElement) {
   $$('[data-guessn]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'poll', guess: Number(b.dataset.guessn) })));
   $$('[data-tpick]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'titlePick', option: Number(b.dataset.tpick) })));
   $$('[data-skipword]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'skipWord' })));
+  $$('[data-buzz]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'buzz', choice: Number(b.dataset.buzz) })));
+  $$('[data-cwtap]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'cwTap', card: Number(b.dataset.cwtap) })));
+  $$('[data-cwpass]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'cwPass' })));
+  $$('[data-cwn]', el).forEach(b => (b.onclick = () => {
+    const text = $<HTMLInputElement>('[data-cwclue]', el)?.value.trim() ?? '';
+    if (!text) return toast('Type a one-word clue first, then tap how many words it fits');
+    room?.send('act', { t: 'cwClue', text, n: Number(b.dataset.cwn) });
+  }));
   $$('[data-fpick]', el).forEach(b => (b.onclick = () => {
     const f = T?.game?.final; if (!f) return;
     const k = Number(b.dataset.fpick);
