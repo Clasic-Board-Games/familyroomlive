@@ -11,11 +11,12 @@ import { isPiggyPhase, leavePiggy, pigArt, renderPiggy, renderPiggyCtrl } from '
 import { turnAlerts } from './launcher-turn.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
-import { isKid, myStats, rankName, ranksOf, type BoardRow, type Stats } from './launcher.js';
+import { isKid, myStats, ranksOf, type BoardRow, type Stats } from './launcher.js';
 import { getMe, goHub } from './main.js';
 import { authed, forget, rejoin, remember } from './net.js';
 import { $, $$, esc, fmt, modal, signed, toast } from './ui.js';
 import { voice } from './voice.js';
+import { rankTag } from './rank-badge.js';
 
 let room: Room | null = null;
 let T: TableView | null = null;
@@ -465,13 +466,13 @@ function rankLine(s: SeatInfo): string {
   if (s.bot || !MODE_INFO[T!.settings.mode].ladder) return '';
   if (s.guest) return '<span class="rk none">Guest, not ranked</span>';
   const r = ranks.get(s.id);
-  return r ? `<span class="rk"><b>#${r.position}</b> ${esc(rankName(r.rating))} · ${fmt(r.rating)}</span>` : '<span class="rk none">Not ranked yet</span>';
+  return r ? `<span class="rk"><b>#${r.position}</b> ${fmt(r.rating)}</span>` : '<span class="rk none">Not ranked yet</span>';
 }
 
-/** "Crowd Pleaser · 1,540" for one of my games, or nothing before the first ranked one. */
+/** "1,540" for one of my games, or nothing before the first ranked one. */
 function myRank(m: Mode): string {
   const s = mine?.ladders[MODE_INFO[m].ladder ?? ''];
-  return s ? `${rankName(s.rating)} · ${fmt(s.rating)}` : '';
+  return s ? fmt(s.rating) : '';
 }
 
 /** Between games: everyone waits here while the host chooses. */
@@ -505,7 +506,7 @@ function waitingStage(): string {
   if (t.picking) return pickingStage();
   const seats = t.seats.map((s, i) => `<div class="wseat" style="--c:${s.color}">
       ${s.bot ? '<span class="botface sm">🤖</span>' : bridge.avatarImg(s.id, s.name, 40)}
-      <b>${esc(s.name)}</b>
+      <b>${s.bot ? '' : rankTag(s.id)}${esc(s.name)}</b>
       ${rankLine(s)}
       <span class="tags">${s.host ? '<em class="pill amber">Host</em>' : ''}${s.kid ? '<em class="pill">Kid</em>' : ''}${s.place === 'remote' ? '<em class="pill">Remote</em>' : ''}${s.bot ? '<em class="pill">Bot</em>' : ''}${!s.connected ? '<em class="pill">Away</em>' : ''}</span>
       ${t.host && !s.host ? `<button class="x" data-rm="${i}" title="Remove ${esc(s.name)}" aria-label="Remove ${esc(s.name)}">✕</button>` : ''}
@@ -634,12 +635,15 @@ function stage(g: View): string {
   return head;
 }
 
+/** The launcher id of the person in a seat, or null for a bot. */
+const seatPid = (i: number) => { const s = T?.seats[i]; return s && !s.bot ? s.id : null; };
+
 function standingsHtml(g: View, title: string) {
   const st = g.standings ?? [];
   const top = Math.max(1, ...st.map(s => s.score));
   return `<div class="scores"><h2>${title}</h2><div class="srows" style="--rows:${Math.ceil(st.length / 2)}">${st.map(s => {
     const p = g.players[s.seat];
-    return `<div class="srow" style="--c:${p.color}"><span class="pl">${s.place}</span><span class="nm">${esc(p.name)}</span><div class="bar"><i style="width:${Math.max(3, (s.score / top) * 100)}%"></i></div><b>${fmt(s.score)}</b>${p.delta ? `<em>${signed(p.delta)}</em>` : '<em></em>'}</div>`;
+    return `<div class="srow" style="--c:${p.color}"><span class="pl">${s.place}</span><span class="nm">${rankTag(seatPid(s.seat))}${esc(p.name)}</span><div class="bar"><i style="width:${Math.max(3, (s.score / top) * 100)}%"></i></div><b>${fmt(s.score)}</b>${p.delta ? `<em>${signed(p.delta)}</em>` : '<em></em>'}</div>`;
   }).join('')}</div></div>`;
 }
 
@@ -660,11 +664,11 @@ function results(g: View): string {
   top('caught', 'Odd ones caught'); top('escapes', 'Great escapes'); top('exact', 'Exact guesses'); top('got', 'Charades guessed'); top('artFound', 'Drawings decoded');
   return `<div class="results">
     <span class="kicker">That's the show!</span>
-    <div class="podium">${[1, 0, 2].map(k => pod[k]).filter(Boolean).map(s => `<div class="pod p${s.place}" style="--c:${g.players[s.seat].color}"><span class="pl">${s.place === 1 ? '🏆' : s.place}</span><b>${esc(g.players[s.seat].name)}</b><em>${fmt(s.score)}</em></div>`).join('')}</div>
+    <div class="podium">${[1, 0, 2].map(k => pod[k]).filter(Boolean).map(s => `<div class="pod p${s.place}" style="--c:${g.players[s.seat].color}"><span class="pl">${s.place === 1 ? '🏆' : s.place}</span><b>${rankTag(seatPid(s.seat))}${esc(g.players[s.seat].name)}</b><em>${fmt(s.score)}</em></div>`).join('')}</div>
     ${standingsHtml(g, 'Final scores')}
     ${best ? `<div class="best"><span>Crowd favorite</span><q>${esc(best.s.best)}</q>${who(g, best.i)}</div>` : ''}
     ${awards.length ? `<div class="awards">${awards.join('')}</div>` : ''}
-    ${g.ladder ? `<div class="rating">${mine ? `Your ${esc(g.ladder === 'night' ? 'Full show' : modeName(g.mode))} rating: <b>${fmt(mine.before)} → ${fmt(mine.after)}</b> <em class="${mine.after >= mine.before ? 'up' : 'down'}">${signed(mine.after - mine.before)}</em> · ${rankName(mine.after)}` : ratings ? 'Ratings updated on the launcher.' : 'Updating ratings…'}</div>` : '<div class="rating muted">Casual show: no rating change.</div>'}
+    ${g.ladder ? `<div class="rating">${mine ? `Your ${esc(g.ladder === 'night' ? 'Full show' : modeName(g.mode))} rating: <b>${fmt(mine.before)} → ${fmt(mine.after)}</b> <em class="${mine.after >= mine.before ? 'up' : 'down'}">${signed(mine.after - mine.before)}</em>` : ratings ? 'Ratings updated on the launcher.' : 'Updating ratings…'}</div>` : '<div class="rating muted">Casual show: no rating change.</div>'}
   </div>`;
 }
 

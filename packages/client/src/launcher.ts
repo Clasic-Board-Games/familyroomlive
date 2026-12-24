@@ -29,13 +29,3 @@ export const familyBoard = (ladder: string) => get<BoardRow[]>(`/v1/leaderboards
 
 /** These players' places on one of the game's ladders. */
 export const ranksOf = (ladder: string, ids: string[]) => get<BoardRow[]>(`/v1/leaderboards/${GAME_ID}/${ladder}?ids=${ids.map(encodeURIComponent).join(',')}`);
-
-/** Rank names shown next to a rating. */
-export function rankName(r: number) {
-  if (r >= 2000) return 'Headliner';
-  if (r >= 1700) return 'Showstopper';
-  if (r >= 1500) return 'Crowd Pleaser';
-  if (r >= 1300) return 'Regular';
-  if (r >= 1100) return 'Open Mic';
-  return 'Rookie';
-}
