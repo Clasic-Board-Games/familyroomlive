@@ -6,7 +6,7 @@
   "workspaces": ["packages/rules", "packages/server", "packages/launcher-mock", "packages/client"],
   "scripts": {
     "build": "npm run build -w @llr/rules && npm run build -w @llr/server && npm run build -w @llr/launcher-mock && npm run build -w @llr/client",
-    "test": "npm test -w @llr/rules && npm test -w @llr/server",
+    "test": "npm test -w @llr/rules && npm test -w @llr/client && npm test -w @llr/server",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "dev": "npm run build -w @llr/rules && concurrently -n launcher,server,client -c blue,green,magenta \"npm run dev -w @llr/launcher-mock\" \"npm run dev -w @llr/server\" \"npm run dev -w @llr/client\""
   },

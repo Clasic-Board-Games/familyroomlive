@@ -639,13 +639,13 @@ button.cwcard:hover { border-color: var(--teal); }
 .pgpot b { display: block; font: 700 92px/1 Fredoka, sans-serif; font-variant-numeric: tabular-nums; }
 .pgpot.sm b { font-size: 72px; padding-top: 10px; } .pgpot.xs b { font-size: 54px; padding-top: 20px; }
 .pgpot span { font-weight: 900; font-size: 22px; }
-.pgtray { position: absolute; right: 26px; top: 84px; width: 420px; height: 250px; border-radius: 32px; background: #2B2F7A; box-shadow: inset 0 10px 0 #1D2048, 0 10px 0 #D9CFB8; display: flex; align-items: center; justify-content: center; gap: 50px; perspective: 1100px; }
-.pgdie { width: 116px; height: 116px; transform-style: preserve-3d; position: relative; }
-.pgcube { position: absolute; inset: 0; transform-style: preserve-3d; }
-.pgface { position: absolute; inset: 0; border-radius: 18px; backface-visibility: hidden; background: linear-gradient(135deg, #fff, #F1EADB); display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 15px; }
-.pgface i { width: 23px; height: 23px; border-radius: 50%; background: var(--ink); place-self: center; }
-.pgface.one i { width: 34px; height: 34px; background: var(--coral); }
-.pgcore { position: absolute; inset: 0; background: #E4DBC6; border-radius: 16px; }
+.pgtray { position: absolute; right: 26px; top: 84px; width: 420px; height: 250px; border-radius: 32px; background: radial-gradient(circle at 45% 35%, #3D43A0, #262A6E 75%); box-shadow: inset 0 0 0 7px #1D2048, inset 0 14px 22px rgba(8,9,30,.55), 0 10px 0 #D9CFB8; }
+.pgcanvas { position: absolute; left: -50px; top: -50px; width: 520px; height: 350px; pointer-events: none; -webkit-mask-image: linear-gradient(#000 85%, transparent); mask-image: linear-gradient(#000 85%, transparent); }
+.pgflats { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 60px; }
+.has3d .pgflats { display: none; }
+.pgflat { width: 100px; height: 100px; border-radius: 18px; background: linear-gradient(135deg, #fff, #F1EADB); display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 13px; }
+.pgflat i { width: 20px; height: 20px; border-radius: 50%; background: var(--ink); place-self: center; }
+.pgflat.one i { width: 30px; height: 30px; background: var(--coral); }
 .pgsay { position: absolute; right: 16px; top: 362px; width: 440px; text-align: center; }
 .pgsay b { display: block; font: 600 33px/1.12 Fredoka, sans-serif; }
 .pgsay span { display: block; margin-top: 6px; font-weight: 800; font-size: 22px; line-height: 1.3; color: #5B5F86; }
@@ -662,7 +662,7 @@ button.cwcard:hover { border-color: var(--teal); }
 .pg.small .pghd { left: 12px; right: 12px; top: 10px; } .pg.small .pgzone { font-size: 16px; padding: 4px 12px; } .pg.small .pgcount { font-size: 15px; }
 .pg.small .pgpig { width: 215px; height: 200px; left: 0; top: 48px; }
 .pg.small .pgpot b { font-size: 44px; } .pg.small .pgpot.sm b { font-size: 34px; } .pg.small .pgpot.xs b { font-size: 25px; } .pg.small .pgpot span { font-size: 12px; }
-.pg.small .pgtray { width: 420px; height: 250px; right: 12px; top: 74px; transform: scale(.45); transform-origin: 100% 0; }
+.pg.small .pgtray { width: 420px; height: 250px; right: 9px; top: 74px; transform: scale(.5); transform-origin: 100% 0; }
 .pg.small .pgsay { top: 250px; right: 10px; width: 400px; } .pg.small .pgsay b { font-size: 21px; } .pg.small .pgsay span { font-size: 15px; margin-top: 1px; }
 .pg.small .pgtrail { display: none; } .pg.small .pgfoot { left: 14px; right: 14px; top: 314px; font-size: 16px; gap: 10px; } .pg.small .pgbar { height: 10px; }
 
