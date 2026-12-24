@@ -13,7 +13,7 @@
 // spectator seat (a friend's Watch button, or a TV); #tv=1 means this is a TV across the room,
 // so the body gets the class tv-mode (big shared board, no controls). #quiet=1 means this phone
 // scanned the TV's code, so it's likely in the same room: don't open the mic or camera until they say they're remote. Report status 'over' when
-// the game ends with you still at the table (starts the "What's next?" vote) and host: true for the host.
+// the game ends with you still at the table (people can scan in again) and host: true for the host.
 // Same file in every game repo; the launcher side is public/friends.js in Game-Launcher
 // (docs/LAUNCHER_SYNC.md, "Who's at the table").
 
@@ -21,7 +21,7 @@ export interface LobbyPerson { id: string; name: string; color: string; initial:
 export interface LobbyInvite extends LobbyPerson {
   inviteId: string; status: 'sent' | 'later' | 'joined' | 'declined'; invitedBy: { id: string; name: string }; expiresAt: number;
 }
-export interface TableReport { id: string; name?: string; status: 'waiting' | 'playing' | 'over'; openSeats?: number; host?: boolean }
+export interface TableReport { id: string; name?: string; /** Which of the game's modes is up, for the TV's lobby. */ mode?: string; /** The ladder that mode counts on, so the TV shows everyone's rank. */ ladder?: string; status: 'waiting' | 'playing' | 'over'; openSeats?: number; host?: boolean }
 
 const framed = (() => { try { return window.parent !== window; } catch { return true; } })();
 const listeners = new Set<() => void>();
@@ -100,7 +100,7 @@ export const bridge = {
 
   /** Tell the launcher which table you sit at (null when you leave it). Safe to call on every render. */
   setTable(t: TableReport | null) {
-    current = t ? { id: String(t.id), name: t.name, status: t.status, openSeats: t.openSeats, ...(t.host ? { host: true } : {}) } : null;
+    current = t ? { id: String(t.id), name: t.name, ...(t.mode ? { mode: t.mode } : {}), ...(t.ladder ? { ladder: t.ladder } : {}), status: t.status, openSeats: t.openSeats, ...(t.host ? { host: true } : {}) } : null;
     const key = JSON.stringify(current);
     if (key === lastSent) return;
     lastSent = key;

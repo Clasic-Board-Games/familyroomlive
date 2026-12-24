@@ -22,7 +22,9 @@ export interface TableMeta {
 export type Place = 'room' | 'remote';
 
 /** place is null until they've been asked. Only big groups and tables on a TV ask (see asksPlace in the client). */
-export interface SeatInfo { id: string; name: string; bot: boolean; kid: boolean; color: string; connected: boolean; host: boolean; fam: string | null; place: Place | null }
+export interface SeatInfo {
+  /** On a one-night pass: no rank. */
+  guest: boolean; id: string; name: string; bot: boolean; kid: boolean; color: string; connected: boolean; host: boolean; fam: string | null; place: Place | null }
 
 /** Everything a client needs for the table screen. `game` is null in the waiting room. */
 export interface TableView {
@@ -38,6 +40,10 @@ export interface TableView {
   /** You came in while a game was on: you can watch it, and you sit down when the next one is set up. */
   late: boolean;
   host: boolean;
+  /** Between games: the host is choosing the next one, and everyone else waits. The status is 'waiting' meanwhile. */
+  picking: boolean;
+  /** Games finished at this table and who won them, most wins first. */
+  tonight: { games: number; wins: { id: string; name: string; color: string; wins: number }[] };
   game: View | null;
   /** Kids prompts forced because a kid account is seated. */
   kidsLock: boolean;

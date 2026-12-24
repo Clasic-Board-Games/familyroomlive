@@ -689,3 +689,35 @@ button.cwcard:hover { border-color: var(--teal); }
   .stage.pgstage { flex: none; }
 }
 @media (prefers-reduced-motion: reduce) { .hot .pgpig { animation: none; } .pgbody { transition: none; } }
+
+/* ---------- Dropped connection: this covers the table until the seat is back ---------- */
+.backing { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(12,14,34,.95); }
+.backing b { font: 600 24px Fredoka, sans-serif; }
+.backing .spin { width: 44px; height: 44px; border-radius: 50%; border: 5px solid rgba(255,255,255,.2); border-top-color: var(--amber); animation: backspin 1s linear infinite; }
+@keyframes backspin { to { transform: rotate(360deg); } }
+.tv-mode #backQuit { display: none; }
+
+/* ---------- Between games: the host picks, everyone waits ---------- */
+.picking { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; margin-block: auto; }
+.picking h1 { font-size: clamp(26px, 4vw, 46px); }
+.picking p { font-size: 18px; margin: 0; }
+.wins { width: min(460px, 100%); margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.winrows { display: flex; flex-direction: column; gap: 6px; }
+.winrow { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 12px; border: 3px solid var(--c); background: #fff; }
+.winrow .cup { width: 24px; }
+.winrow b { flex: 1; text-align: left; font-size: 17px; }
+.winrow em { font: 600 17px Fredoka, sans-serif; }
+.nextgames { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; width: 100%; }
+.nextgame { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 14px; border: 2px solid var(--line); background: transparent; color: inherit; text-align: left; cursor: pointer; font: 600 13px/1.35 Nunito, sans-serif; }
+.nextgame b { font: 600 18px Fredoka, sans-serif; color: var(--amber); }
+.nextgame:not(:disabled):hover, .nextgame:focus-visible { border-color: var(--teal); }
+.nextgame:disabled { opacity: .5; cursor: default; }
+@media (max-width: 760px) { .nextgames { grid-template-columns: 1fr 1fr; gap: 8px; } .nextgame { padding: 10px; } .nextgame span { font-size: 12px; } }
+.wseat .rk { font-size: 13px; font-weight: 700; color: #4A4E75; line-height: 1.25; }
+.wseat .rk b { color: #8A5300; }
+.wseat .rk.none { color: #8B8778; }
+.crowd .wseat .rk { font-size: 11.5px; }
+.nextgame em { font-style: normal; font-weight: 800; color: var(--teal); }
+.myranks { width: min(420px, 100%); margin: 12px auto 0; display: flex; flex-direction: column; gap: 6px; }
+.myranks h3 { margin: 0; font-size: 16px; }
+.myranks div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding: 6px 12px; border-radius: 10px; background: rgba(255,255,255,.07); }
