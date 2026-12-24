@@ -4,7 +4,7 @@ import { DEV_LOGIN } from './config.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
 import { loadLauncher } from './launcher.js';
-import { resume } from './net.js';
+import { lastTable, resume } from './net.js';
 import { $, toast } from './ui.js';
 import * as hub from './hub.js';
 import * as table from './table.js';
@@ -41,9 +41,12 @@ async function start(m: Me) {
   const join = bridge.takeJoin();
   // A friend's Watch button or a paired TV (Game-Launcher docs/COUCH.md): sit in the audience.
   const watch = bridge.takeWatch();
+  // Scanned or invited to another table: go there, not back to the last one.
+  if (join && lastTable()?.id !== join) return goTable(join);
+  const watching = lastTable()?.watch ?? false;
   const back = await resume();
   if (back) {
-    table.adopt(back);
+    table.adopt(back, watching);
     show('table');
     return;
   }

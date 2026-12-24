@@ -76,8 +76,9 @@ app.put('/v1/me/settings', guard((req, res, p) => {
 app.get('/v1/me/stats', guard((_req, res, p) => res.json({ ladders: p.ladders, overall: null, casual: { wins: 0, losses: 0 }, recent: [] })));
 app.get('/v1/leaderboards/:game/:ladder', guard((req, res) => {
   const l = String(req.params.ladder);
+  const ids = req.query.ids ? String(req.query.ids).split(',') : null;
   res.json(Object.values(db.players).filter(p => p.ladders[l]).map(p => ({ playerId: p.id, displayName: p.name, color: '#2DD4BF', ...p.ladders[l], familyId: p.fam, familyName: 'Dev family' }))
-    .sort((a, b) => b.rating - a.rating));
+    .sort((a, b) => b.rating - a.rating).map((r, i) => ({ position: i + 1, ...r })).filter(r => !ids || ids.includes(r.playerId)));
 }));
 
 /* signed calls from the game server */
