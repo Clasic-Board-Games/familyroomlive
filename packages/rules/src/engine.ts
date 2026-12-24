@@ -166,7 +166,9 @@ export interface GameState {
   phase: Phase;
   rng: number;
   seed: number;
+  /** Lines used in this game, and lines this table saw in earlier games. */
   used: string[];
+  seen: string[];
   /** Quip prompts each seat answers this segment: [matchup index, side]. */
   assign: [number, 0 | 1][][];
   matchups: Matchup[];
@@ -229,14 +231,14 @@ export const ladderFor = (settings: TableSettings, players: Player[]) => (settin
 /** Camera Charades has no ladder: video lag shouldn't decide ratings. */
 export const rankable = (mode: Mode) => MODE_INFO[mode].ladder !== null;
 
-export function createGame(settings: TableSettings, players: Player[], seed: number, now: number): GameState {
+export function createGame(settings: TableSettings, players: Player[], seed: number, now: number, seen: string[] = []): GameState {
   if (players.length < MODE_INFO[settings.mode].min) throw new Error(`${MODE_INFO[settings.mode].name} needs at least ${MODE_INFO[settings.mode].min} players`);
   if (players.length > MAX_SEATS) throw new Error(`At most ${MAX_SEATS} players`);
   const s: GameState = {
     settings, level: effectiveLevel(settings, players), ladder: ladderFor(settings, players),
     players: players.map((p, i) => ({ ...p, color: p.color || COLORS[i % COLORS.length] })),
     scores: players.map(() => 0), before: players.map(() => 0), stats: players.map(newStat),
-    plan: planFor(settings.mode, humans(players)), si: 0, phase: { k: 'intro', until: 0 }, rng: seed | 0, seed: seed | 0, used: [],
+    plan: planFor(settings.mode, humans(players)), si: 0, phase: { k: 'intro', until: 0 }, rng: seed | 0, seed: seed | 0, used: [], seen: [...seen],
     assign: [], matchups: [], final: null, fake: null, odd: null, poll: null, doodle: null, charades: null, codeword: null, buzz: null, startedAt: now, endedAt: null,
   };
   enterSegment(s, now);
@@ -246,25 +248,21 @@ export function createGame(settings: TableSettings, players: Player[], seed: num
 const dur = (s: GameState, key: string) => TIME[key] * SEC * (s.settings.timers === 'relaxed' ? 1.6 : 1);
 export const segment = (s: GameState) => s.plan[s.si];
 
-function freshQuip(s: GameState): QuipPrompt {
-  const pool = QUIPS.filter(p => levelAllows(s.level, p.level) && !s.used.includes(p.id));
-  const p = pool.length ? pickOne(s, pool) : pickOne(s, QUIPS.filter(x => levelAllows(s.level, x.level)));
-  s.used.push(p.id);
-  return p;
+/** A line nobody at this table has seen yet. When a pack runs out, the lines from earlier games come back first. */
+function fresh<T extends { id: string; level: Level }>(s: GameState, pack: T[]): T {
+  const allowed = pack.filter(x => levelAllows(s.level, x.level));
+  let pool = allowed.filter(x => !s.used.includes(x.id) && !s.seen.includes(x.id));
+  if (!pool.length) {
+    s.seen = s.seen.filter(id => !allowed.some(x => x.id === id));
+    pool = allowed.filter(x => !s.used.includes(x.id));
+  }
+  const pick = pickOne(s, pool.length ? pool : allowed);
+  s.used.push(pick.id);
+  return pick;
 }
-function freshFact(s: GameState): FakeFact {
-  const pool = FACTS.filter(p => levelAllows(s.level, p.level) && !s.used.includes(p.id));
-  const p = pool.length ? pickOne(s, pool) : pickOne(s, FACTS.filter(x => levelAllows(s.level, x.level)));
-  s.used.push(p.id);
-  return p;
-}
-
-function freshCharade(s: GameState): CharadeWord {
-  const pool = CHARADES.filter(p => levelAllows(s.level, p.level) && !s.used.includes(p.id));
-  const w = pool.length ? pickOne(s, pool) : pickOne(s, CHARADES.filter(p => levelAllows(s.level, p.level)));
-  s.used.push(w.id);
-  return w;
-}
+const freshQuip = (s: GameState): QuipPrompt => fresh(s, QUIPS);
+const freshFact = (s: GameState): FakeFact => fresh(s, FACTS);
+const freshCharade = (s: GameState): CharadeWord => fresh(s, CHARADES);
 /** Odd One Out words: what most of the table has, and what the odd one has. */
 export const oddWords = (o: OddRound) => (o.flip ? { main: o.pair.b, odd: o.pair.a } : { main: o.pair.a, odd: o.pair.b });
 const oddWordOf = (o: OddRound, seat: number) => (seat === o.odd ? oddWords(o).odd : oddWords(o).main);
@@ -311,30 +309,22 @@ function enterSegment(s: GameState, now: number) {
   if (seg.game === 'codeword') {
     s.codeword = newCodeword(s);
   } else if (seg.game === 'buzz') {
-    const pool = BUZZ.filter(q => levelAllows(s.level, q.level) && !s.used.includes(q.id));
-    const q = pool.length ? pickOne(s, pool) : pickOne(s, BUZZ.filter(x => levelAllows(s.level, x.level)));
-    s.used.push(q.id);
+    const q = fresh(s, BUZZ);
     const order = shuffle(s, [0, 1, 2, 3]);
     s.buzz = { q, choices: order.map(i => q.a[i]), right: order.indexOf(0), picks: s.players.map(() => null), ms: s.players.map(() => null), startedAt: 0, first: null, points: s.players.map(() => 0) };
     // After the first question, go straight to the next one: the intro card shows once.
     if (seg.round > 1) { startBuzz(s, now); botMoves(s); return; }
   } else if (seg.game === 'odd') {
-    const pool = PAIRS.filter(p => levelAllows(s.level, p.level) && !s.used.includes(p.id));
-    const pair = pool.length ? pickOne(s, pool) : pickOne(s, PAIRS.filter(p => levelAllows(s.level, p.level)));
-    s.used.push(pair.id);
+    const pair = fresh(s, PAIRS);
     s.odd = { pair, flip: rand(s) < 0.5, odd: Math.floor(rand(s) * n), clueN: 0, clues: s.players.map(() => [null, null]), votes: s.players.map(() => null), accused: null, caught: false, steal: null, stole: false, points: s.players.map(() => 0) };
   } else if (seg.game === 'poll') {
-    const pool = POLLS.filter(p => levelAllows(s.level, p.level) && !s.used.includes(p.id));
-    const q = pool.length ? pickOne(s, pool) : pickOne(s, POLLS.filter(p => levelAllows(s.level, p.level)));
-    s.used.push(q.id);
+    const q = fresh(s, POLLS);
     s.poll = { q, yes: s.players.map(() => null), guess: s.players.map(() => null), points: s.players.map(() => 0), count: 0, total: 0 };
     if (seg.round > 1) { s.phase = { k: 'poll', until: now + dur(s, 'poll') }; botMoves(s); return; }
   } else if (seg.game === 'doodle') {
     const prompts = s.players.map(p => {
       if (p.bot) return null;
-      const pool = DOODLES.filter(x => levelAllows(s.level, x.level) && !s.used.includes(x.id));
-      const pr = pool.length ? pickOne(s, pool) : pickOne(s, DOODLES.filter(x => levelAllows(s.level, x.level)));
-      s.used.push(pr.id);
+      const pr = fresh(s, DOODLES);
       return pr;
     });
     s.doodle = { prompts, drawings: s.players.map(() => null), order: [], idx: 0, fakes: s.players.map(() => null), options: [], picks: s.players.map(() => null), aud: {}, points: s.players.map(() => 0) };
