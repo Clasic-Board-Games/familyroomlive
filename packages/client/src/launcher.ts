@@ -4,7 +4,7 @@ import { GAME_ID, LAUNCHER_API } from './config.js';
 /** Ratings and leaderboards from the launcher (it rates every ranked show with OpenSkill). */
 export interface LadderSummary { rating: number; games: number; wins: number; losses: number }
 export interface Stats { ladders: Record<string, LadderSummary>; casual: { wins: number; losses: number } }
-export interface BoardRow { playerId: string; displayName: string; color: string; rating: number; games: number; wins: number }
+export interface BoardRow { playerId: string; displayName: string; color: string; rating: number; games: number; wins: number; /** Place on the whole ladder. */ position?: number }
 
 /** Kid accounts always get Kids prompts at their table; the server checks this from the token too. */
 export let isKid = false;
@@ -26,6 +26,9 @@ export async function loadLauncher(): Promise<unknown> {
 
 export const myStats = () => get<Stats>(`/v1/me/stats?game=${GAME_ID}`);
 export const familyBoard = (ladder: string) => get<BoardRow[]>(`/v1/leaderboards/${GAME_ID}/${ladder}?scope=family`);
+
+/** These players' places on one of the game's ladders. */
+export const ranksOf = (ladder: string, ids: string[]) => get<BoardRow[]>(`/v1/leaderboards/${GAME_ID}/${ladder}?ids=${ids.map(encodeURIComponent).join(',')}`);
 
 /** Rank names shown next to a rating. */
 export function rankName(r: number) {

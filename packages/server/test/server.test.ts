@@ -170,6 +170,76 @@ describe('Living Room Live server', () => {
     for (const r of [host, far, tv]) await r.leave();
   }, 30000);
 
+  it('after a game the host replays it, or sends everyone to the lobby and picks another', async () => {
+    const host = await client('Pick Pam').create('show', { settings: { mode: 'poll', ranked: false } });
+    const two = await client('Pick Bo').joinById(host.roomId);
+    const three = await client('Pick Cy').joinById(host.roomId);
+    const all = [host, two, three];
+    all.forEach(r => ignore(r, 'chat', 'chatHistory', 'notice', 'ratings', 'gallery', 'pong', 'error'));
+    all.forEach((r, i) => r.onMessage('view', (v: TableView) => {
+      if (v.game?.phase === 'poll') r.send('act', { t: 'poll', yes: i > 0, guess: i ? 2 : 0 });
+      else if (v.status === 'playing' && r === host) host.send('skip');
+    }));
+    host.send('start');
+    let v = await next<TableView>(two, 'view', x => x.status === 'over');
+    expect(v.tonight).toMatchObject({ games: 1, wins: [{ wins: 1 }, { wins: 1 }] });
+
+    // Same game again: straight into it.
+    host.send('again');
+    await next<TableView>(two, 'view', x => x.status === 'playing' && !x.picking);
+    v = await next<TableView>(two, 'view', x => x.status === 'over');
+    expect(v.tonight.games).toBe(2);
+    expect(v.tonight.wins.map(w => w.wins)).toEqual([2, 2]);
+
+    // A new game: everyone waits, only the host picks, then the lobby shows it.
+    host.send('rematch');
+    v = await next<TableView>(two, 'view', x => x.picking);
+    expect([v.status, v.seats.length, v.you]).toEqual(['waiting', 3, 1]);
+    two.send('pick', { mode: 'buzz' });
+    host.send('pick', { mode: 'nonsense' });
+    host.send('pick', { mode: 'fake' });
+    v = await next<TableView>(two, 'view', x => !x.picking);
+    expect([v.status, v.settings.mode]).toEqual(['waiting', 'fake']);
+    for (const r of all) await r.leave();
+  }, 60000);
+
+  it('a dropped player keeps the seat in the lobby and in a game, and can come back on another phone', async () => {
+    const host = await client('Drop Dan').create('show', { settings: { mode: 'poll', ranked: false } });
+    const kid = await client('Kid Kai').joinById(host.roomId);
+    const guest = await client('Guest Gus').joinById(host.roomId);
+    const mum = await client('Drop Mum').joinById(host.roomId);
+    const types = ['chat', 'chatHistory', 'notice', 'ratings', 'gallery', 'pong', 'error'];
+    [host, kid, guest, mum].forEach(r => ignore(r, ...types));
+    await next<TableView>(mum, 'view', x => x.seats.length === 4);
+    guest.connection.close();
+    let v = await next<TableView>(mum, 'view', x => x.seats.some(s => !s.connected));
+    expect(v.seats.find(s => !s.connected)!.name).toBe('Guest Gus');
+    const guest2 = await client('Guest Gus').joinById(host.roomId);
+    ignore(guest2, ...types);
+    v = await next<TableView>(guest2, 'view', x => x.seats.every(s => s.connected));
+    expect([v.you, v.seats.length]).toEqual([2, 4]);
+
+    // Joining twice: the new phone takes the seat, the old one is told.
+    const told = new Promise<number>(r => guest2.onLeave(r));
+    const guest3 = await client('Guest Gus').joinById(host.roomId);
+    ignore(guest3, ...types);
+    expect(await told).toBe(4002);
+
+    // The host drops mid-game: still the host for a moment, then a grown-up with an account takes over.
+    host.send('start');
+    await next<TableView>(mum, 'view', x => x.status === 'playing');
+    host.connection.close();
+    v = await next<TableView>(mum, 'view', x => !x.seats[0].connected);
+    expect(v.seats[0].host).toBe(true);
+    v = await next<TableView>(mum, 'view', x => !x.seats[0].host, 8000);
+    expect(v.host).toBe(true);
+    const host2 = await client('Drop Dan').joinById(host.roomId);
+    ignore(host2, ...types);
+    v = await next<TableView>(host2, 'view');
+    expect([v.you, v.late, v.host]).toEqual([0, false, false]);
+    for (const r of [kid, guest3, mum, host2]) await r.leave();
+  }, 60000);
+
   it('the host can skip all the way to the end, and the show still finishes', async () => {
     const host = await client('Skip Sam').create('show', { settings: { mode: 'poll', ranked: false } });
     const two = await client('Skip Bea').joinById(host.roomId);

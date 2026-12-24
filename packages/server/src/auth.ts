@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { config } from './config.js';
 
 /** A signed-in player, as vouched for by the launcher. */
-export interface Player { id: string; name: string; fam: string | null; kid: boolean; /** A paired TV: it only shows the table. */ tv: boolean }
+export interface Player { id: string; name: string; fam: string | null; kid: boolean; /** A paired TV: it only shows the table. */ tv: boolean; /** On a one-night guest pass. */ guest: boolean }
 
 let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 
@@ -19,7 +19,7 @@ export async function verifyPlayerToken(token: string | undefined): Promise<Play
   if (!token) throw new Error('Sign in through the launcher first');
   if (config.devAuth && token.startsWith('dev:')) {
     const name = clean(token.slice(4), 'Player');
-    return { id: 'dev-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, fam: 'dev', kid: /kid/i.test(name), tv: /^tv\b/i.test(name) };
+    return { id: 'dev-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, fam: 'dev', kid: /kid/i.test(name), tv: /^tv\b/i.test(name), guest: /^guest\b/i.test(name) };
   }
   const opts = { audience: config.launcher.audience, issuer: config.launcher.issuer, clockTolerance: 30 };
   let payload: JWTPayload;
@@ -33,7 +33,7 @@ export async function verifyPlayerToken(token: string | undefined): Promise<Play
   }
   if (!payload.sub) throw new Error('Token has no player id');
   const fam = (payload as any).fam;
-  return { id: payload.sub, name: clean(payload.name ?? (payload as any).preferred_username, 'Player'), fam: fam == null ? null : String(fam), kid: (payload as any).role === 'kid' || (payload as any).kid === true, tv: (payload as any).role === 'tv' };
+  return { id: payload.sub, name: clean(payload.name ?? (payload as any).preferred_username, 'Player'), fam: fam == null ? null : String(fam), kid: (payload as any).role === 'kid' || (payload as any).kid === true, tv: (payload as any).role === 'tv', guest: (payload as any).role === 'guest' };
 }
 
 export const bearer = (h: string | undefined) => (h?.startsWith('Bearer ') ? h.slice(7) : undefined);

@@ -11,9 +11,9 @@ import { isPiggyPhase, leavePiggy, pigArt, renderPiggy, renderPiggyCtrl } from '
 import { turnAlerts } from './launcher-turn.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
-import { isKid, rankName } from './launcher.js';
+import { isKid, myStats, rankName, ranksOf, type BoardRow, type Stats } from './launcher.js';
 import { getMe, goHub } from './main.js';
-import { authed, forget, remember } from './net.js';
+import { authed, forget, rejoin, remember } from './net.js';
 import { $, $$, esc, fmt, modal, signed, toast } from './ui.js';
 import { voice } from './voice.js';
 
@@ -46,13 +46,68 @@ const modeName = (m: Mode) => (m === 'show' ? 'Full show' : MODE_INFO[m].name);
 /* ------------------------------------------------------------------ joining and leaving */
 export async function enter(roomId: string, watch: boolean) {
   const r = await authed().joinById(roomId, { watch });
-  adopt(r);
+  adopt(r, watch);
 }
 
-export function adopt(r: Room) {
+/** Phones sleep and Wi-Fi drops: keep trying for as long as the server holds the seat. */
+const RETRY_MS = 5 * 60_000;
+let lastPong = 0;
+let retryNow: (() => void) | null = null;
+
+async function reconnect(r: Room, watch: boolean) {
+  $('#backing').hidden = false;
+  const until = Date.now() + RETRY_MS;
+  let token: string | null = r.reconnectionToken, gone = 0;
+  while (room === r && Date.now() < until) {
+    try {
+      const back = await rejoin(token, r.roomId, watch);
+      if (room !== r) return void back.leave(true); // they left while we were knocking
+      return adopt(back, watch);
+    } catch (e: any) {
+      const m = String(e?.message ?? '');
+      if (/removed you/.test(m)) break;
+      if (/not found/i.test(m) && ++gone >= 3) break; // the table closed (or the server restarted)
+    }
+    await new Promise<void>(ok => { retryNow = ok; setTimeout(ok, 2000); });
+  }
+  if (room !== r) return;
+  dropTable();
+  toast('Lost the connection to the table.', { error: true });
+  goHub();
+}
+
+/** Forget the table on this screen. */
+function dropTable() {
+  room = null; forget();
+  $('#backing').hidden = true;
+  void voice.leave(); voiceKey = '';
+  bridge.setTable(null);
+  clearCams();
+}
+
+/** A phone that slept can hold a connection that's already dead: ask, and hang up if nobody answers. */
+function checkLine() {
+  const r = room;
+  if (!r || !$('#backing').hidden) return retryNow?.();
+  const asked = Date.now();
+  try { r.send('ping'); } catch { /* closed */ }
+  setTimeout(() => { if (room === r && $('#backing').hidden && lastPong < asked) r.connection.close(); }, 4000);
+}
+
+let awake: { released: boolean } | null = null;
+/** Keep the screen on at a table, so a phone doesn't lock while its owner waits. */
+async function stayAwake() {
+  if (!room || document.visibilityState !== 'visible' || (awake && !awake.released)) return;
+  try { awake = await (navigator as any).wakeLock.request('screen'); } catch { awake = null; /* not on this browser */ }
+}
+
+export function adopt(r: Room, watch = false) {
   wire();
-  room = r; T = null; chat = []; ratings = null; stageKey = ''; ctrlKey = ''; editing.clear();
-  remember(r);
+  $('#backing').hidden = true;
+  lastPong = Date.now();
+  room = r; T = null; chat = []; ratings = null; ranksKey = mineKey = ''; stageKey = ''; ctrlKey = ''; editing.clear();
+  remember(r, watch);
+  void stayAwake();
   const was = sessionStorage.getItem(placeKey(r.roomId));
   place = was === 'room' || was === 'remote' ? was : null; placeAsked = false; placeSent = '';
   $('#chatLog').innerHTML = '';
@@ -63,15 +118,13 @@ export function adopt(r: Room) {
   r.onMessage('error', (t: string) => toast(String(t), { error: true }));
   r.onMessage('ratings', (d: { ratings?: typeof ratings }) => { ratings = d.ratings ?? []; stageKey = ''; render(); });
   r.onMessage('gallery', (g: GalleryArt) => { setGalleryArt(g.drawings ?? {}); stageKey = ''; ctrlKey = ''; if (T) render(); });
-  r.onMessage('pong', () => {});
+  r.onMessage('pong', () => { lastPong = Date.now(); });
   r.onLeave(code => {
     if (room !== r) return;
-    room = null; forget();
-    void voice.leave(); voiceKey = '';
-    bridge.setTable(null);
-    clearCams();
+    if (![1000, 4000, 4001, 4002].includes(code)) return void reconnect(r, watch);
+    dropTable();
     if (code === 4001) toast('The host removed you from the table.', { error: true });
-    else if (code > 1000) toast('Lost the connection to the table.', { error: true });
+    if (code === 4002) toast('You’re playing on another screen now.');
     goHub();
   });
   clearInterval(tickT);
@@ -80,7 +133,7 @@ export function adopt(r: Room) {
 
 function leaveTable() {
   const r = room;
-  const go = () => { room = null; forget(); void voice.leave(); voiceKey = ''; bridge.setTable(null); clearCams(); void r?.leave(true); goHub(); };
+  const go = () => { dropTable(); void r?.leave(true); goHub(); };
   if (T?.status === 'playing' && T.you != null) {
     const m = modal(`<h2>Leave the show?</h2><p>Your answers will fill in automatically, and a ranked show counts you as leaving early.</p><div class="row2"><button class="btn ghost wide" id="lvNo">Stay</button><button class="btn coral wide" id="lvYes">Leave</button></div>`);
     $('#lvNo', m.el).onclick = () => m.close();
@@ -92,6 +145,11 @@ function wire() {
   if (wired) return;
   wired = true;
   $('#leaveBtn').onclick = leaveTable;
+  $('#backQuit').onclick = () => { dropTable(); goHub(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkLine(); void stayAwake(); } });
+  addEventListener('online', checkLine);
+  addEventListener('pointerdown', () => void stayAwake()); // some browsers only allow it after a tap
+  setInterval(() => { if (room && document.visibilityState === 'visible') checkLine(); }, 15_000);
   $('#tableAv').onclick = () => av.open();
   $('#placeBtn').onclick = askPlace;
   $('#micBtn').onclick = () => void toggle('mic');
@@ -116,7 +174,7 @@ function wire() {
   });
   voice.onChange(() => { renderAv(); if (T) cams(); });
   matchMedia('(max-width: 760px)').addEventListener('change', () => { if (T) cams(); });
-  addEventListener('resize', fitStage);
+  addEventListener('resize', () => { fitStage(); fitCams(); });
   bridge.onChange(() => { if (T && !T.game) { stageKey = ''; render(); } });
   // Typing in the controller: Enter sends.
   $('#ctrl').addEventListener('keydown', e => {
@@ -284,7 +342,7 @@ function render() {
   const lvl: Level = g ? g.level : T.kidsLock ? 'kids' : T.settings.level;
   $('#tSub').textContent = [modeName(T.settings.mode), hasPrompts(T.settings.mode) ? `${LEVEL_LABEL[lvl]} prompts` : '', g ? (g.ladder ? 'Ranked' : 'Casual') : T.settings.ranked ? 'Ranked' : 'Casual', g && g.phase !== 'over' ? (g.mode === 'piggy' ? g.segment.label.split(' · ')[1] : g.segment.label) : ''].filter(Boolean).join(' · ');
   if (T.youAudience) bridge.setTable(null);
-  else bridge.setTable({ id: T.roomId, name: T.settings.name, status: T.status === 'waiting' ? 'waiting' : T.status === 'over' ? 'over' : 'playing', host: !!T.host, openSeats: T.status === 'waiting' ? Math.max(0, MAX_SEATS - T.seats.length) : 0 });
+  else bridge.setTable({ id: T.roomId, name: T.settings.name, mode: modeName(T.settings.mode), ladder: MODE_INFO[T.settings.mode].ladder ?? undefined, status: T.picking ? 'over' : T.status === 'waiting' ? 'waiting' : T.status === 'over' ? 'over' : 'playing', host: !!T.host, openSeats: T.status === 'waiting' ? Math.max(0, MAX_SEATS - T.seats.length) : 0 });
   document.body.classList.toggle('audience', T.youAudience);
   document.body.classList.toggle('crowd', T.seats.length > BIG_OVER);
   syncPlace();
@@ -294,7 +352,8 @@ function render() {
 
   const pig = isPiggyPhase(g);
   turnAlerts.report(pig && g.phase === 'pgRoll' && T.status === 'playing' ? { key: `${g.si}:${g.piggy!.rollN}:${g.piggy!.roller}`, isMe: g.piggy!.roller === g.you, name: g.players[g.piggy!.roller!].name } : null);
-  const sk = JSON.stringify([T.status, T.seats.map(s => [s.id, s.host, s.connected, s.place]), T.settings, T.kidsLock, T.rankedNote, T.audience.length, stageData(g), !!ratings]);
+  loadRanks();
+  const sk = JSON.stringify([T.status, T.picking, T.picking && T.tonight, T.seats.map(s => [s.id, s.host, s.connected, s.place]), T.settings, T.kidsLock, T.rankedNote, T.audience.length, stageData(g), !!ratings]);
   if (pig) {
     stageKey = '';
     $('#stage').dataset.phase = g.phase;
@@ -309,12 +368,29 @@ function render() {
     fitStage();
   }
   cams();
-  const ck = JSON.stringify([T.status, T.you, T.host, T.youAudience, T.late, T.settings, T.seats.length, ctrlData(g), [...editing]]);
+  fitCams();
+  const ck = JSON.stringify([T.status, T.picking, T.you, T.host, T.youAudience, T.late, T.settings, T.seats.length, ctrlData(g), [...editing]]);
   if (pig && g.you != null && !T.late) {
     ctrlKey = '';
     renderPiggyCtrl($('#ctrl'), g, { host: T.host, send: (type, data) => room?.send(type, data) });
   } else if (ck !== ctrlKey) { ctrlKey = ck; paintCtrl(!g ? waitingCtrl() : ctrl(g)); }
-  $('.centre').classList.toggle('input', pig || !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fav], #ctrl [data-guessr], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad, #ctrl [data-buzz], #ctrl [data-cwtap], #ctrl [data-cwclue]'));
+  $('.centre').classList.toggle('input', pig || !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fav], #ctrl [data-guessr], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad, #ctrl [data-buzz], #ctrl [data-cwtap], #ctrl [data-cwclue], #ctrl [data-next]'));
+}
+
+/** On a TV the launcher keeps the join code in the bottom right corner (Game-Launcher public/tv.html): shrink the players' columns to stay clear of it. */
+const QR_CARD = 0.3; // of the screen's height
+function fitCams() {
+  if (!bridge.isTv) return;
+  const cols = [$('#camsL'), $('#camsR')];
+  for (const c of cols) c.style.zoom = c.style.width = '';
+  const last = $('#camsR').lastElementChild, first = $('#camsR').firstElementChild;
+  if (!first || !last) return;
+  const top = first.getBoundingClientRect().top;
+  const need = Math.max(...[...$('#camsR').children].map(c => c.getBoundingClientRect().bottom)) - top;
+  const z = Math.min(1, (innerHeight * (1 - QR_CARD) - top) / need);
+  if (z >= 1) return;
+  // A fixed width, or the tiles would grow back to fill the column.
+  for (const c of cols) { c.style.width = `${c.clientWidth}px`; c.style.zoom = String(Math.max(0.45, z)); }
 }
 
 /** On a TV, make the stage as big as it can be without scrolling: nobody can scroll a TV, and it's read from the couch. */
@@ -354,11 +430,83 @@ function paintCtrl(html: string) {
 }
 
 /* ------------------------------------------------------------------ waiting room */
+/** Everyone's place on the ladder of the game that's up next. Fetched once per game, group and finished game. */
+let ranks = new Map<string, BoardRow>();
+let ranksKey = '';
+/** My own ranks in every game, for while the host is picking. */
+let mine: Stats | null = null;
+let mineKey = '';
+
+function loadRanks() {
+  const t = T!;
+  if (t.status !== 'waiting') return;
+  const at = `${t.roomId}|${t.tonight.games}`;
+  if (t.picking) {
+    if (mineKey === at) return;
+    mineKey = at;
+    void myStats().then(s => { if (s && mineKey === at) { mine = s; stageKey = ctrlKey = ''; render(); } });
+    return;
+  }
+  const ladder = MODE_INFO[t.settings.mode].ladder;
+  const ids = t.seats.filter(s => !s.bot && !s.guest).map(s => s.id).sort();
+  const key = `${at}|${ladder}|${ids.join()}`;
+  if (key === ranksKey) return;
+  if (!ranksKey.startsWith(`${at}|${ladder}|`)) ranks = new Map();
+  ranksKey = key;
+  if (!ladder || !ids.length) return;
+  void ranksOf(ladder, ids).then(rows => {
+    if (!rows || ranksKey !== key) return;
+    ranks = new Map(rows.map((r, i) => [r.playerId, { ...r, position: r.position ?? i + 1 }]));
+    stageKey = ''; render();
+  });
+}
+
+function rankLine(s: SeatInfo): string {
+  if (s.bot || !MODE_INFO[T!.settings.mode].ladder) return '';
+  if (s.guest) return '<span class="rk none">Guest, not ranked</span>';
+  const r = ranks.get(s.id);
+  return r ? `<span class="rk"><b>#${r.position}</b> ${esc(rankName(r.rating))} · ${fmt(r.rating)}</span>` : '<span class="rk none">Not ranked yet</span>';
+}
+
+/** "Crowd Pleaser · 1,540" for one of my games, or nothing before the first ranked one. */
+function myRank(m: Mode): string {
+  const s = mine?.ladders[MODE_INFO[m].ladder ?? ''];
+  return s ? `${rankName(s.rating)} · ${fmt(s.rating)}` : '';
+}
+
+/** Between games: everyone waits here while the host chooses. */
+function pickingStage(): string {
+  const t = T!;
+  const host = t.seats.find(s => s.host);
+  const w = t.tonight.wins;
+  return `<div class="picking">
+    <span class="kicker">Next game</span>
+    <h1>${t.host ? 'Pick the next game' : `${esc(host?.name ?? 'The host')} is picking a new game`}</h1>
+    <p>${t.host ? 'Everyone is waiting in the lobby.' : 'Please wait. You keep your seat.'}</p>
+    ${w.length ? `<div class="wins"><h2>Tonight’s wins</h2><div class="winrows">${w.map((x, i) => `<div class="winrow" style="--c:${x.color}">${i === 0 || x.wins === w[0].wins ? '<span class="cup">🏆</span>' : '<span class="cup"></span>'}<b>${esc(x.name)}</b><em>${x.wins} ${x.wins === 1 ? 'win' : 'wins'}</em></div>`).join('')}</div><span class="muted small">${t.tonight.games} ${t.tonight.games === 1 ? 'game' : 'games'} played</span></div>` : ''}
+  </div>`;
+}
+
+function pickingCtrl(): string {
+  const t = T!;
+  if (!t.host) {
+    const host = t.seats.find(s => s.host);
+    return `<div class="cmsg"><b>${esc(host?.name ?? 'The host')} is picking a new game.</b><span>Please wait. It shows up here when it’s ready.</span>
+      ${MODES.some(myRank) ? `<div class="myranks"><h3>Your ranks</h3>${MODES.filter(myRank).map(m => `<div><b>${esc(modeName(m))}</b><span>${esc(myRank(m))}</span></div>`).join('')}</div>` : ''}</div>`;
+  }
+  return `<div class="nextgames">${MODES.map(m => {
+    const min = MODE_INFO[m].min, few = t.seats.length < min;
+    return `<button class="nextgame" data-next="${m}" ${few ? 'disabled' : ''}><b>${esc(modeName(m))}</b><span>${few ? `Needs ${min} players` : esc(m === 'show' ? 'Quip Clash and Fake Out, then a finale.' : GAME_INFO[m].blurb)}</span>${myRank(m) ? `<em>Your rank: ${esc(myRank(m))}</em>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+
 function waitingStage(): string {
   const t = T!;
+  if (t.picking) return pickingStage();
   const seats = t.seats.map((s, i) => `<div class="wseat" style="--c:${s.color}">
       ${s.bot ? '<span class="botface sm">🤖</span>' : bridge.avatarImg(s.id, s.name, 40)}
       <b>${esc(s.name)}</b>
+      ${rankLine(s)}
       <span class="tags">${s.host ? '<em class="pill amber">Host</em>' : ''}${s.kid ? '<em class="pill">Kid</em>' : ''}${s.place === 'remote' ? '<em class="pill">Remote</em>' : ''}${s.bot ? '<em class="pill">Bot</em>' : ''}${!s.connected ? '<em class="pill">Away</em>' : ''}</span>
       ${t.host && !s.host ? `<button class="x" data-rm="${i}" title="Remove ${esc(s.name)}" aria-label="Remove ${esc(s.name)}">✕</button>` : ''}
     </div>`).join('');
@@ -368,7 +516,7 @@ function waitingStage(): string {
   const invited = bridge.invitedHtml(t.roomId, t.seats.map(s => s.id), 'wseat invited');
   const mi = t.settings.mode === 'show' ? null : GAME_INFO[t.settings.mode];
   return `<div class="wait">
-    <div class="wtop"><span class="kicker">Waiting room</span><h1>${esc(t.settings.name || 'Show table')}</h1>
+    <div class="wtop"><span class="kicker">Up next</span><h1>${esc(modeName(t.settings.mode))}</h1>
     <p>${esc(mi ? mi.blurb : 'The full show: two rounds of Quip Clash, two of Fake Out, then the Quip Clash finale.')}</p></div>
     <div class="notes">${t.kidsLock && hasPrompts(t.settings.mode) ? '<span class="note kid">A kid is seated, so this show uses Kids prompts.</span>' : ''}${t.rankedNote ? `<span class="note">${esc(t.rankedNote)}</span>` : t.settings.ranked ? `<span class="note good">Ranked: ${esc(MODE_INFO[t.settings.mode].ladder === 'night' ? 'Full show' : modeName(t.settings.mode))} ladder</span>` : ''}</div>
     <div class="wseats">${seats}${invited}${empties}</div>
@@ -379,6 +527,7 @@ function waitingStage(): string {
 function waitingCtrl(): string {
   const t = T!;
   if (t.status === 'over') return '';
+  if (t.picking) return pickingCtrl();
   if (t.youAudience) {
     return `<div class="cmsg"><b>You're in the audience.</b><span>${t.seats.filter(s => !s.bot).length >= MAX_SEATS ? `All ${MAX_SEATS} seats are taken. ` : ''}You can vote once the show starts.</span>
       ${t.seats.filter(s => !s.bot).length < MAX_SEATS ? '<button class="btn amber" data-cmd="sit">Take a seat</button>' : ''}</div>`;
@@ -555,7 +704,7 @@ function ctrl(g: View): string {
       return wrap(`<p class="ask">Find the truth</p><div class="fbtns">${f.options.map(o => `<button class="fbtn${f.pick === o.key ? ' on' : ''}" data-pick="${o.key}" ${o.mine ? 'disabled' : ''}>${esc(o.text)}${o.mine ? ' <em>(your fake)</em>' : ''}</button>`).join('')}</div>`);
     }
     case 'over':
-      return `<div class="cbody"><div class="row center">${t.host ? '<button class="btn amber big" data-cmd="rematch">Play again</button>' : `<span class="muted">${audience ? 'The host can start another show. If you came to play, you get a seat then.' : 'The host can start another show.'}</span>`}<button class="btn ghost big" data-cmd="hub">Back to the hub</button></div></div>`;
+      return `<div class="cbody"><div class="row center">${t.host ? `<button class="btn amber big" data-cmd="again">Play ${esc(modeName(t.settings.mode))} again</button><button class="btn teal big" data-cmd="rematch">Pick a new game</button>` : `<span class="muted">${esc(t.seats.find(s => s.host)?.name ?? 'The host')} picks what’s next. ${audience ? 'If you came to play, you get a seat then.' : 'Stay right here, you keep your seat.'}</span>`}</div></div>`;
     default: {
       const me = g.you != null ? g.players[g.you] : null;
       return wrap(`<div class="cmsg"><b>${me ? `You have ${fmt(me.score)} points` : 'Watching the show'}</b><span>${g.phase === 'scores' ? 'Next round coming up.' : 'Eyes on the stage!'}</span></div>`);
@@ -579,6 +728,7 @@ function wireCtrl(el: HTMLElement) {
     if (c === 'hub') return leaveTable();
     room?.send(c);
   }));
+  $$('[data-next]', el).forEach(b => (b.onclick = () => room?.send('pick', { mode: b.dataset.next })));
   $$('[data-set]', el).forEach(g => g.addEventListener('click', e => {
     const b = (e.target as HTMLElement).closest('button'); if (!b || !T) return;
     const k = g.dataset.set!, v = b.dataset.v!;
