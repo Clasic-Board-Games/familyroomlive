@@ -1,6 +1,8 @@
 // Packs for Odd One Out, Family Poll, Doodle Dupe and Camera Charades. Every line is original to Living Room Live.
 // Levels nest the same way as content.ts: a Kids table only gets Kids lines.
 import type { Level } from './content.js';
+import { CHARADES_FAMILY, CHARADES_KIDS, DOODLES_FAMILY, DOODLES_KIDS, PAIRS_FAMILY, PAIRS_KIDS, POLLS_FAMILY, POLLS_KIDS } from './packs/more.js';
+import { rows } from './packs/parse.js';
 
 /** Odd One Out: two close words in one category. Most players get one, the odd one out gets the other. Clues are for bots. */
 export interface WordPair { id: string; level: Level; cat: string; a: string; b: string; ca: string[]; cb: string[] }
@@ -25,7 +27,7 @@ export const PAIRS: WordPair[] = [
   w('o16', 'kids', 'Pets', 'Hamster', 'Guinea pig', 'Wheel Cheeks Tiny Cage', 'Squeak Hay Fluffy Cage'),
   w('o17', 'family', 'Kitchen', 'Fork', 'Spoon', 'Prongs Stab Salad Metal', 'Soup Scoop Round Metal'),
   w('o18', 'family', 'Drinks', 'Coffee', 'Tea', 'Mug Morning Beans Hot', 'Leaves Kettle Mug Hot'),
-  w('o19', 'family', 'Home', 'Couch', 'Bed', 'Living room Cushions Nap TV', 'Pillow Sleep Blanket Night'),
+  w('o19', 'family', 'Home', 'Couch', 'Bed', 'Lounge Cushions Nap TV', 'Pillow Sleep Blanket Night'),
   w('o20', 'family', 'Jobs', 'Doctor', 'Dentist', 'Hospital Stethoscope Checkup Sick', 'Teeth Floss Chair Drill'),
   w('o21', 'family', 'Holidays', 'Halloween', 'Thanksgiving', 'Costumes Candy Pumpkin Spooky', 'Turkey Family Pie Grateful'),
   w('o22', 'family', 'Clothes', 'Sweater', 'Hoodie', 'Wool Cozy Knit Winter', 'Hood Pocket Zip Comfy'),
@@ -41,6 +43,8 @@ export const PAIRS: WordPair[] = [
   w('o32', 'teen', 'Night out', 'Movie theater', 'Bowling alley', 'Popcorn Screen Seats Dark', 'Pins Shoes Strike Lanes'),
   w('o33', 'teen', 'Online', 'Video call', 'Livestream', 'Camera Mute Meeting Faces', 'Chat Viewers Live Stream'),
   w('o34', 'teen', 'Jobs', 'Lifeguard', 'Swim coach', 'Whistle Tower Rescue Chair', 'Laps Whistle Practice Stopwatch'),
+  ...rows(PAIRS_KIDS).map(([cat, a, b, ca, cb], i) => w(`ok${i}`, 'kids', cat, a, b, ca, cb)),
+  ...rows(PAIRS_FAMILY).map(([cat, a, b, ca, cb], i) => w(`of${i}`, 'family', cat, a, b, ca, cb)),
 ];
 
 /** Family Poll: yes/no questions. Everyone answers in secret, then guesses how many said yes. */
@@ -89,6 +93,8 @@ export const POLLS: PollQ[] = [
   p('p40', 'teen', 'Do you have more than a thousand photos on your phone?'),
   p('p41', 'teen', 'Have you ever laughed at a joke you did not get?'),
   p('p42', 'teen', 'Would you rather never use social media again than never watch a movie again?'),
+  ...rows(POLLS_KIDS).map(([text], i) => p(`pk${i}`, 'kids', text)),
+  ...rows(POLLS_FAMILY).map(([text], i) => p(`pf${i}`, 'family', text)),
 ];
 
 /** Doodle Dupe: silly things to draw. The prompt is the real title; lies are house fakes. */
@@ -128,6 +134,8 @@ export const DOODLES: DoodlePrompt[] = [
   d('d31', 'teen', 'A sock that escaped the dryer', 'Missing one', 'The great sock escape', 'Laundry jailbreak'),
   d('d32', 'teen', 'A video game boss on a day off', 'Final boss vacation', 'Respawn at the beach', 'Level one lazy'),
   d('d33', 'teen', 'Monday morning as a monster', 'Alarm clock beast', 'The week begins', 'Coffee creature'),
+  ...rows(DOODLES_KIDS).map(([text, ...lies], i) => d(`dk${i}`, 'kids', text, ...lies)),
+  ...rows(DOODLES_FAMILY).map(([text, ...lies], i) => d(`df${i}`, 'family', text, ...lies)),
 ];
 
 /** Camera Charades: things to act out. alt: other answers that count. */
@@ -157,4 +165,6 @@ export const CHARADES: CharadeWord[] = [
   c('c49', 'teen', 'Action', 'Running for the bus', 'missing the bus', 'chasing the bus'), c('c50', 'teen', 'Action', 'Air guitar', 'guitar'),
   c('c51', 'teen', 'Person', 'DJ', 'disc jockey'), c('c52', 'teen', 'Person', 'Astronaut'), c('c53', 'teen', 'Thing', 'Escalator'),
   c('c54', 'teen', 'Sport', 'Skateboarding', 'skateboard', 'skater'),
+  ...rows(CHARADES_KIDS).map(([cat, word, ...alt], i) => c(`ck${i}`, 'kids', cat, word, ...alt)),
+  ...rows(CHARADES_FAMILY).map(([cat, word, ...alt], i) => c(`cf${i}`, 'family', cat, word, ...alt)),
 ];

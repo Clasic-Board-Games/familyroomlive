@@ -1,6 +1,9 @@
 // Packs for Codeword Crew and Buzz Off! Every line is original to Living Room Live.
 // Levels nest the same way as content.ts: a Kids table only gets Kids lines.
 import type { Level } from './content.js';
+import { CODEWORDS_MORE } from './packs/more.js';
+import { rows } from './packs/parse.js';
+import { TRIVIA_FAMILY, TRIVIA_KIDS, TRIVIA_TEEN } from './packs/trivia.js';
 
 /** Codeword Crew: grid words. `h` is a hint a bot clue-giver can use (and bots guess with). All family-safe. */
 export interface CodeWord { w: string; h: string }
@@ -19,14 +22,15 @@ export const CODEWORDS: CodeWord[] = cw(`Apple:Fruit, Banana:Fruit, Cherry:Fruit
   Umbrella:Rain, Cloud:Rain, Puddle:Rain, Volcano:Hot, Fire:Hot, Desert:Hot, Mountain:Climb, Ladder:Climb,
   Doctor:Hospital, Nurse:Hospital, Teacher:School, Pencil:School, Backpack:School, Library:Book, Story:Book, Farm:Barn,
   Cow:Barn, Horse:Barn, Tractor:Barn, Chicken:Egg, Nest:Egg, Dinosaur:Fossil, Bone:Fossil, Camera:Photo,
-  Mirror:Glass, Bubble:Soap, Bath:Soap, Toothbrush:Soap`);
+  Mirror:Glass, Bubble:Soap, Bath:Soap, Toothbrush:Soap,
+  ${CODEWORDS_MORE}`);
 
 /** Buzz Off! trivia. `a[0]` is the right answer; choices are shuffled when shown. */
 export interface BuzzQ { id: string; level: Level; q: string; a: [string, string, string, string] }
 const bq = (id: string, level: Level, q: string, a: string): BuzzQ => ({ id, level, q, a: a.split('|') as BuzzQ['a'] });
 export const BUZZ: BuzzQ[] = [
   bq('b01', 'kids', 'How many legs does a spider have?', '8|6|10|4'),
-  bq('b02', 'kids', 'What colour do you get when you mix blue and yellow?', 'Green|Purple|Orange|Brown'),
+  bq('b02', 'kids', 'What color do you get when you mix blue and yellow?', 'Green|Purple|Orange|Brown'),
   bq('b03', 'kids', 'Which animal is known for its very long neck?', 'Giraffe|Elephant|Kangaroo|Camel'),
   bq('b04', 'kids', 'What do bees make?', 'Honey|Milk|Butter|Jam'),
   bq('b05', 'kids', 'How many days are in a week?', '7|5|10|12'),
@@ -42,7 +46,7 @@ export const BUZZ: BuzzQ[] = [
   bq('b15', 'kids', 'What sound does a cow make?', 'Moo|Oink|Baa|Quack'),
   bq('b16', 'kids', 'How many wheels does a bicycle have?', '2|3|4|1'),
   bq('b17', 'kids', 'Which of these lays eggs?', 'Chicken|Dog|Cat|Horse'),
-  bq('b18', 'kids', 'What colour is the sky on a clear day?', 'Blue|Green|Pink|Grey'),
+  bq('b18', 'kids', 'What color is the sky on a clear day?', 'Blue|Green|Pink|Gray'),
   bq('b19', 'kids', 'Which month comes right after January?', 'February|March|December|June'),
   bq('b20', 'kids', 'What do you call a group of stars that makes a picture?', 'Constellation|Galaxy|Comet|Orbit'),
   bq('b21', 'kids', 'Which animal says "hoot"?', 'Owl|Duck|Pig|Sheep'),
@@ -66,17 +70,20 @@ export const BUZZ: BuzzQ[] = [
   bq('b44', 'family', 'What do you call a word that reads the same backwards?', 'Palindrome|Acronym|Synonym|Rhyme'),
   bq('b45', 'family', 'How many hours are in two days?', '48|24|36|72'),
   bq('b46', 'family', 'Which animal can sleep standing up?', 'Horse|Cat|Rabbit|Hamster'),
-  bq('b47', 'family', 'What colour is an emerald?', 'Green|Red|Blue|Purple'),
+  bq('b47', 'family', 'What color is an emerald?', 'Green|Red|Blue|Purple'),
   bq('b48', 'family', 'Which of these is a mammal?', 'Dolphin|Shark|Trout|Octopus'),
   bq('b49', 'family', 'What is the main ingredient in guacamole?', 'Avocado|Pea|Lime|Cucumber'),
   bq('b50', 'family', 'How many sides does a hexagon have?', '6|5|7|8'),
   bq('b51', 'family', 'Which planet has the most famous rings?', 'Saturn|Mars|Earth|Mercury'),
   bq('b52', 'family', 'What is the largest organ of the human body?', 'Skin|Heart|Liver|Brain'),
-  bq('b53', 'family', 'Which of these is not a primary colour of light?', 'Yellow|Red|Green|Blue'),
+  bq('b53', 'family', 'Which of these is not a primary color of light?', 'Yellow|Red|Green|Blue'),
   bq('b54', 'teen', 'What is the chemical symbol for gold?', 'Au|Ag|Go|Gd'),
   bq('b55', 'teen', 'In which year did humans first land on the Moon?', '1969|1959|1972|1981'),
   bq('b56', 'teen', 'What is the square root of 144?', '12|14|11|16'),
   bq('b57', 'teen', 'Which part of the cell holds most of its DNA?', 'Nucleus|Membrane|Ribosome|Cytoplasm'),
   bq('b58', 'teen', 'What is the fastest land animal?', 'Cheetah|Pronghorn|Lion|Greyhound'),
   bq('b59', 'teen', 'How many degrees are in a right angle?', '90|45|180|60'),
+  ...rows(TRIVIA_KIDS).map(([text, ...a], i) => bq(`bk${i}`, 'kids', text, a.join('|'))),
+  ...rows(TRIVIA_FAMILY).map(([text, ...a], i) => bq(`bf${i}`, 'family', text, a.join('|'))),
+  ...rows(TRIVIA_TEEN).map(([text, ...a], i) => bq(`bt${i}`, 'teen', text, a.join('|'))),
 ];

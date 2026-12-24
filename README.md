@@ -20,7 +20,9 @@ Rules that matter:
 
 - 2 to 8 seats (most games need 3, Odd One Out needs 4), bots to fill in, up to 30 in the audience. Audience votes add a small
   bonus in Quip Clash and are only shown in Fake Out.
-- Prompts come in Kids, Family and Teen packs (all original). If a kid account sits at the table, the show uses Kids
+- Prompts come in Kids, Family and Teen packs (all original). The big packs are plain text, one
+  line per question, in `packages/rules/src/packs`; add a line and run the tests. A table doesn't see the same question
+  again in its next games until that pack runs out. If a kid account sits at the table, the show uses Kids
   prompts. A word filter swaps blocked answers for the prompt's safe answer and blocks fake answers and chat lines.
 - Ranked when the host picks Ranked and 4 or more people sit (bots never count). Ladders: `quip-clash`, `fake-out`,
   `doodle-dupe`, `odd-one-out`, `family-poll` and `night` (the Full show, the launcher's primary ladder). The launcher rates with OpenSkill; leaving early ranks you last.

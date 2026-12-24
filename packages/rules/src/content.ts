@@ -5,6 +5,10 @@
 // blocks an answer, and for bots. Fake Out facts are TRUE facts with one blank; "lies" are house fakes that fill
 // the board when there are few players.
 
+import { FACTS_FAMILY, FACTS_KIDS } from './packs/facts.js';
+import { QUIPS_FAMILY, QUIPS_KIDS } from './packs/more.js';
+import { rows } from './packs/parse.js';
+
 export type Level = 'kids' | 'family' | 'teen';
 export const LEVELS: Level[] = ['kids', 'family', 'teen'];
 export const LEVEL_LABEL: Record<Level, string> = { kids: 'Kids', family: 'Family', teen: 'Teen' };
@@ -107,6 +111,8 @@ export const QUIPS: QuipPrompt[] = [
   q('q88', 'teen', 'A product sold only at 3 a.m.', 'Regret Snacks', 'Insta-Nap Spray', 'Glow Socks'),
   q('q89', 'teen', 'The most embarrassing thing to do on a group video call', 'Forget you’re unmuted', 'Sing along', 'Show your bedroom'),
   q('q90', 'teen', 'What your pet does on your phone while you’re asleep', 'Orders treats', 'Likes old photos', 'Calls Grandma'),
+  ...rows(QUIPS_KIDS).map(([text, ...safe], i) => q(`qk${i}`, 'kids', text, ...safe)),
+  ...rows(QUIPS_FAMILY).map(([text, ...safe], i) => q(`qf${i}`, 'family', text, ...safe)),
 ];
 
 const f = (id: string, level: Level, text: string, truth: string, ...lies: string[]): FakeFact => ({ id, text, truth, lies, level });
@@ -157,6 +163,8 @@ export const FACTS: FakeFact[] = [
   f('f43', 'family', 'The tiny pocket inside the front pocket of jeans was first made for ___.', 'pocket watches', 'coins', 'tickets', 'matches'),
   f('f44', 'family', 'A blue whale’s heart is about the size of a ___.', 'small car', 'bathtub', 'mailbox', 'school bus'),
   f('f45', 'family', 'The "Q" in Q-tips stands for ___.', 'quality', 'quick', 'queen', 'quiet'),
+  ...rows(FACTS_KIDS).map(([text, truth, ...lies], i) => f(`fk${i}`, 'kids', text, truth, ...lies)),
+  ...rows(FACTS_FAMILY).map(([text, truth, ...lies], i) => f(`ff${i}`, 'family', text, truth, ...lies)),
 ];
 
 /** Fake Out answers are compared loosely: case, spaces, punctuation and a leading "a"/"an"/"the" don't count. */

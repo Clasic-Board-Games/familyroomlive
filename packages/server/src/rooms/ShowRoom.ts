@@ -28,6 +28,8 @@ export class ShowRoom extends Room {
   status: TableMeta['status'] = 'waiting';
   game: GameState | null = null;
   matchId = '';
+  /** Questions and prompts this table has already had, so the next game brings new ones. */
+  seen: string[] = [];
   chat: ChatLine[] = [];
   kicked = new Set<string>();
   private lastChat = new Map<string, number>();
@@ -193,7 +195,7 @@ export class ShowRoom extends Room {
     const min = MODE_INFO[this.settings.mode].min;
     if (this.seats.length < min) return c.send('error', `${MODE_INFO[this.settings.mode].name} needs at least ${min} players. Invite someone or add a bot.`);
     const players = this.seats.map(s => ({ id: s.id, name: s.name, bot: s.bot, kid: s.kid, color: s.color }));
-    this.game = createGame(this.settings, players, Math.floor(Math.random() * 2 ** 31), Date.now());
+    this.game = createGame(this.settings, players, Math.floor(Math.random() * 2 ** 31), Date.now(), this.seen);
     // Faster clocks in tests.
     if (config.pace !== 1) this.speed();
     this.matchId = `${this.roomId}-${randomUUID().slice(0, 8)}`;
@@ -220,6 +222,7 @@ export class ShowRoom extends Room {
     const g = this.game!;
     this.loop?.clear(); this.loop = null;
     this.status = 'over';
+    this.seen = [...new Set([...g.seen, ...g.used])];
     if (this.seats.some(s => !s.bot)) {
       const result = buildResult({ matchId: this.matchId, game: config.gameId, tableName: this.tableName(), state: g, left: this.seats.map(s => s.left) });
       void outbox.enqueue(result).catch(e => console.error('[show] result not saved', e));
