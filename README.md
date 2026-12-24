@@ -57,7 +57,9 @@ name row. **Somewhere else** joins the call with mic and camera. The TV plays th
 can change their answer with the button in the top bar (`place` in `TableView.seats`).
 
 Piggy Panic's stage and buttons (`packages/client/src/piggy.ts`) stay in the page between updates, so the dice animation and
-a tap on Bank are never cut off. The server rolls the dice and closes banking the moment they're thrown. A player who
+a tap on Bank are never cut off. The dice (`dice3d.ts`, three.js and
+cannon-es) are a real physics throw worked out before it plays, turned so the server's numbers land on top. Screens
+without 3D get flat dice. The server rolls the dice and closes banking the moment they're thrown. A player who
 drops banks like a bot until they're back.
 
 ## Layout

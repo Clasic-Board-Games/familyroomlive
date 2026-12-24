@@ -1355,7 +1355,7 @@ function scoreBuzz(s: GameState, mult: number) {
 /** The first rolls of a round are safe: a 7 is worth 70 and doubles don't double. */
 export const SAFE_ROLLS = 3;
 /** How long the dice take to land on the stage. Relaxed timers don't slow them down. */
-export const DICE_MS = 1700;
+export const DICE_MS = 2100;
 /** The whole rule book: what a roll does to the pot. rollN counts from 1. */
 export function addRoll(pot: number, rollN: number, a: number, b: number): { pot: number; kind: RollKind } {
   if (a + b === 7) return rollN <= SAFE_ROLLS ? { pot: pot + 70, kind: 'safe7' } : { pot: 0, kind: 'smash' };

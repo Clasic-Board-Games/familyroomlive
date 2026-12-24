@@ -1,6 +1,7 @@
-// Piggy Panic: the stage (the pig, the 3D dice, coins) and the Bank and Roll buttons. Unlike the other games these stay
+// Piggy Panic: the stage (the pig, the dice, coins) and the Bank and Roll buttons. Unlike the other games these stay
 // in the page and get updated, so an animation or a tap is never cut off by the next update from the server.
-import { SAFE_ROLLS, type View } from '@llr/rules';
+import { DICE_MS, SAFE_ROLLS, type View } from '@llr/rules';
+import type { Dice3D, Hit } from './dice3d.js';
 import { av } from './launcher-av.js';
 import { $, $$, esc, fmt } from './ui.js';
 
@@ -22,15 +23,40 @@ const PIG = `<svg width="0" height="0" style="position:absolute" aria-hidden="tr
 export const pigArt = (cls: string) => { if (!document.getElementById('pg-pig')) document.body.insertAdjacentHTML('beforeend', PIG); return `<svg class="${cls}" viewBox="0 0 560 520" aria-hidden="true"><use href="#pg-pig"/></svg>`; };
 
 /* ------------------------------------------------------------------ dice */
+// The 3D dice (three.js) load the first time the pig is on stage. Flat dice show until then, or where there's no 3D.
 const PIPS: Record<number, number[]> = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
-const SIDE: Record<number, string> = { 1: '', 2: 'rotateY(90deg)', 3: 'rotateX(90deg)', 4: 'rotateX(-90deg)', 5: 'rotateY(-90deg)', 6: 'rotateY(180deg)' };
-const TURN: Record<number, [number, number]> = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };
-const cube = () => `<div class="pgdie"><div class="pgcube">${[1, 2, 3, 4, 5, 6].map(v => `<div class="pgface${v === 1 ? ' one' : ''}" style="transform:${SIDE[v]} translateZ(58px)">${PIPS[v].map(q => `<i style="grid-area:${Math.ceil(q / 3)}/${(q - 1) % 3 + 1}"></i>`).join('')}</div><div class="pgcore" style="transform:${SIDE[v]} translateZ(55px)"></div>`).join('')}</div></div>`;
-const show = (v: number, x = 0, y = 0) => `rotateX(-14deg) rotateY(14deg) rotateX(${TURN[v][0] + x}deg) rotateY(${TURN[v][1] + y}deg)`;
+const flat = (v: number) => `<div class="pgflat${v === 1 ? ' one' : ''}">${PIPS[v].map(q => `<i style="grid-area:${Math.ceil(q / 3)}/${(q - 1) % 3 + 1}"></i>`).join('')}</div>`;
+let dice: Dice3D | null = null;
+let loading = false;
+async function loadDice() {
+  if (dice) return placeDice();
+  if (loading) return;
+  loading = true;
+  try {
+    const { Dice3D } = await import('./dice3d.js');
+    dice = new Dice3D();
+    dice.onLost = () => { dice?.canvas.remove(); dice = null; root?.classList.remove('has3d'); };
+    placeDice();
+  } catch { /* no 3D on this screen: the flat dice stay, and we don't try again */ }
+}
+function placeDice() {
+  if (!dice || !root) return;
+  $('.pgtray', root).append(dice.canvas);
+  root.classList.add('has3d');
+  dice.set(now);
+  fit();
+}
+let now: [number, number] = [5, 2];
 
 /* ------------------------------------------------------------------ sound (the launcher's game volume) */
 let audio: AudioContext | null = null;
-function sound(k: 'roll' | 'coin' | 'double' | 'smash', on: boolean) {
+let knock: AudioBuffer | null = null;
+function noise(ctx: AudioContext) {
+  const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.07), ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return b;
+}
+function sound(k: 'roll' | 'coin' | 'double' | 'smash', on: boolean, hits: Hit[] = []) {
   const vol = av.get().gameVolume / 100;
   if (!on || !vol) return;
   try {
@@ -44,7 +70,14 @@ function sound(k: 'roll' | 'coin' | 'double' | 'smash', on: boolean) {
       g.gain.setValueAtTime(v * vol, t + at); g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
       o.connect(g).connect(ctx.destination); o.start(t + at); o.stop(t + at + len);
     };
-    if (k === 'roll') for (let i = 0; i < 9; i++) tone(180 + Math.random() * 220, i * 0.09, 0.05, 'square', 0.05);
+    // A short, dry knock each time a die really hits something.
+    if (k === 'roll') for (const h of hits.slice(0, 24)) {
+      const n = ctx.createBufferSource(), band = ctx.createBiquadFilter(), g = ctx.createGain(), at = t + h.at / 1000;
+      n.buffer = knock ??= noise(ctx);
+      band.type = 'bandpass'; band.frequency.value = 1500 + Math.random() * 900; band.Q.value = 1.4;
+      g.gain.setValueAtTime(Math.min(0.9, 0.08 + h.force * 0.07) * vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.06);
+      n.connect(band).connect(g).connect(ctx.destination); n.start(at); n.stop(at + 0.07);
+    }
     if (k === 'coin') { tone(988, 0, 0.1); tone(1319, 0.08, 0.25); }
     if (k === 'double') [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.07, 0.2));
     if (k === 'smash') { for (let i = 0; i < 14; i++) tone(900 + Math.random() * 2600, Math.random() * 0.35, 0.12, 'triangle', 0.08); tone(150, 0, 0.6, 'sawtooth', 0.12); }
@@ -53,6 +86,7 @@ function sound(k: 'roll' | 'coin' | 'double' | 'smash', on: boolean) {
 
 /* ------------------------------------------------------------------ stage */
 const BOARD = { wide: [940, 600], small: [420, 346] } as const;
+const SMALL_TRAY = 0.5; // the tray's scale on phones (style.css)
 let root: HTMLElement | null = null;
 let last: { key: string; p: Pig; phase: string; until: number } | null = null;
 let banked = '';
@@ -67,20 +101,23 @@ function fit() {
   if (small) box.style.height = `${Math.round((box.clientWidth * h) / w)}px`; else box.style.height = '';
   const k = Math.min(box.clientWidth / w, (small ? Infinity : box.clientHeight) / h);
   root.style.transform = `translate(${(box.clientWidth - w * k) / 2}px, ${small ? 0 : (box.clientHeight - h * k) / 2}px) scale(${k})`;
+  // The dice are drawn at the size they're really shown at (at most 2x), so they stay sharp and cheap.
+  dice?.size(k * (small ? SMALL_TRAY : 1) * Math.min(2, devicePixelRatio || 1));
 }
 
 function mount(stage: HTMLElement) {
   stage.innerHTML = `<div class="pg"><div class="pghd"><span class="pgzone"></span><span class="pgcount"></span></div>
     <div class="pgpig"><div class="pgbody">${pigArt('pgart')}<svg class="pgart pgcracks" viewBox="0 0 560 520" aria-hidden="true"><path d="M112 372l34-26-8-30 30-16"/><path d="M462 330l-36-8 4-32-28-12"/><path d="M330 446l-14-34 24-14-10-22"/><path d="M200 98l12 26-16 18"/></svg><div class="pgpot"><b></b><span>in the pot</span></div></div></div>
-    <div class="pgtray">${cube()}${cube()}</div>
+    <div class="pgtray"><div class="pgflats"></div></div>
     <div class="pgsay" aria-live="polite"><b></b><span></span></div>
     <div class="pgtrail"></div>
     <div class="pgfoot"><span></span><div class="pgbar"><i></i></div></div></div>`;
   stage.classList.add('pgstage');
   root = $('.pg', stage); last = null; banked = '';
   watcher.disconnect(); watcher.observe(stage);
-  faces([5, 2]);
+  faces(now);
   fit();
+  void loadDice();
 }
 /** Another screen takes the stage: undo what the pig changed on it. */
 export function leavePiggy(stage: HTMLElement) {
@@ -89,15 +126,19 @@ export function leavePiggy(stage: HTMLElement) {
   watcher.disconnect(); root = null; last = null;
 }
 
-function faces(d: [number, number]) { $$('.pgcube', root!).forEach((c, i) => (c.style.transform = show(d[i]))); }
-function spin(from: [number, number], to: [number, number], ms: number) {
-  faces(to);
-  if (calm.matches || ms < 200) return;
-  $$('.pgcube', root!).forEach((c, i) => {
-    const duration = ms * (i ? 0.95 : 0.87);
-    c.animate([{ transform: show(from[i]) }, { transform: show(to[i], i ? -720 : 720, 1080) }], { duration, easing: 'cubic-bezier(.15,.7,.25,1)' });
-    c.parentElement!.animate([{ transform: `translate(${i ? 120 : -120}px,260px) scale(.6)` }, { transform: 'translate(0,-90px) scale(1.15)', offset: 0.45 }, { transform: 'none', offset: 0.72 }, { transform: 'translate(0,-22px)', offset: 0.85 }, { transform: 'none' }], { duration, easing: 'ease-out' });
-  });
+function faces(d: [number, number]) {
+  now = d;
+  $('.pgflats', root!).innerHTML = d.map(flat).join('');
+  dice?.set(d);
+}
+/** Throw the dice so they land on `to`. Everyone at the table sees the same throw. Returns when they bounce. */
+function spin(to: [number, number], left: number, seed: number): Hit[] {
+  if (calm.matches || left < 300) { faces(to); return []; }
+  now = to;
+  $('.pgflats', root!).innerHTML = to.map(flat).join('');
+  if (dice) return dice.roll(to, seed, DICE_MS, Math.max(0, DICE_MS - left));
+  $$('.pgflat', root!).forEach((c, i) => c.animate([{ transform: `translate(${i ? 90 : 160}px,260px) rotate(${i ? 700 : -620}deg)` }, { transform: 'none' }], { duration: left * 0.8, easing: 'cubic-bezier(.15,.7,.25,1)' }));
+  return [300, 520, 760, 900].map((at, i) => ({ at, force: 6 - i }));
 }
 /** Coins fly from the pig to a player's tile, or burst out of it. */
 function coins(to: Element | null, n: number) {
@@ -184,7 +225,7 @@ export function renderPiggy(stage: HTMLElement, g: View, o: { left: number; loud
   $$('.pgcracks path', el).forEach((c, i) => (c.style.opacity = i < p.rollN - SAFE_ROLLS + 1 && p.rollN >= SAFE_ROLLS ? '1' : '0'));
 
   if (newPhase) {
-    if (g.phase === 'pgDice') { spin(was?.p.dice ?? [5, 2], p.dice!, Math.min(o.left, 1700)); sound('roll', o.loud); }
+    if (g.phase === 'pgDice') sound('roll', o.loud, spin(p.dice!, Math.min(o.left, DICE_MS), g.si * 1000 + p.rollN * 7 + p.pot));
     else if (p.dice) faces(p.dice);
     if (g.phase === 'pgEnd' && p.end === 'smash') { smash(); sound('smash', o.loud); }
     if (g.phase === 'pgBank' && was && p.rollN > was.p.rollN) {
