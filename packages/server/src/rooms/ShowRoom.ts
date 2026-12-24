@@ -1,9 +1,9 @@
-// One show table: up to eight seats with cameras, an audience that votes, and the show engine running Quip Clash,
-// Fake Out or a full show. The server owns every answer and the clock; each person gets their own view.
+// One show table: up to 20 seats with cameras, an audience that votes, and the show engine. Everyone sits down before
+// the show starts; anyone who comes in while it's on watches, then gets a seat for the next one. The server owns every answer and the clock; each person gets their own view.
 import { Room, type AuthContext, type Client } from '@colyseus/core';
 import {
   COLORS, MAX_SEATS, MODE_INFO, RANKED_MIN_HUMANS, act, audienceAct, blocked, createGame, effectiveLevel, rankable, sanitizeSettings, skip, tick, tidy, viewFor,
-  type Action, type ChatLine, type GameState, type SeatInfo, type TableMeta, type TableSettings, type TableView,
+  type Action, type ChatLine, type GalleryArt, type GameState, type SeatInfo, type TableMeta, type TableSettings, type TableView,
 } from '@llr/rules';
 import { randomUUID } from 'node:crypto';
 import { verifyPlayerToken, type Player } from '../auth.js';
@@ -14,16 +14,22 @@ import { report } from '../report.js';
 import { buildResult } from '../results.js';
 
 const MAX_AUDIENCE = 30;
+const MAX_TVS = 4;
+/** Answers from a full table arrive in bursts, so views go out at most this often between phases. */
+const BATCH_MS = 60;
 // A dropped player's seat waits 5 minutes (Cade, 2026-12-17; Game-Launcher docs/COUCH.md).
 const RECONNECT_SECONDS = 300;
-const BOT_NAMES = ['Pixel', 'Biscuit', 'Noodle', 'Waffles', 'Sprocket', 'Juniper', 'Pickles', 'Comet'];
+const BOT_NAMES = ['Pixel', 'Biscuit', 'Noodle', 'Waffles', 'Sprocket', 'Juniper', 'Pickles', 'Comet',
+  'Marble', 'Tofu', 'Rocket', 'Pretzel', 'Clover', 'Bubbles', 'Domino', 'Peanut', 'Ziggy', 'Mango', 'Turbo', 'Sundae'];
 
 interface Seat { id: string; name: string; fam: string | null; kid: boolean; bot: boolean; color: string; sessionId: string | null; connected: boolean; left: boolean }
+/** wants: came to play, so they get a seat when one is free. late: came in mid-show, so they only watch this one. */
+type Watcher = Player & { wants: boolean; late: boolean };
 
 export class ShowRoom extends Room {
   settings!: TableSettings;
   seats: Seat[] = [];
-  audience = new Map<string, Player>();
+  audience = new Map<string, Watcher>();
   hostId = '';
   status: TableMeta['status'] = 'waiting';
   game: GameState | null = null;
@@ -32,6 +38,10 @@ export class ShowRoom extends Room {
   seen: string[] = [];
   chat: ChatLine[] = [];
   kicked = new Set<string>();
+  /** Everyone here when the show started: they can drop and come back without counting as late. */
+  private present = new Set<string>();
+  private pending: { clear(): void } | null = null;
+  private artSent = '';
   private lastChat = new Map<string, number>();
   private loop: { clear(): void } | null = null;
   private lastMeta = '';
@@ -39,7 +49,7 @@ export class ShowRoom extends Room {
 
   onCreate(options: { settings?: Partial<TableSettings> }) {
     this.settings = sanitizeSettings(options?.settings);
-    this.maxClients = MAX_SEATS + MAX_AUDIENCE;
+    this.maxClients = MAX_SEATS + MAX_AUDIENCE + MAX_TVS;
     this.autoDispose = true;
     outbox.on('delivered', this.onDelivered);
 
@@ -52,7 +62,7 @@ export class ShowRoom extends Room {
     this.onMessage('addBot', c => this.hostOnly(c, () => this.addBot()));
     this.onMessage('removeSeat', (c, m: { seat: number }) => this.hostOnly(c, () => this.removeSeat(Number(m?.seat))));
     this.onMessage('kick', (c, m: { playerId: string }) => this.hostOnly(c, () => this.kick(String(m?.playerId ?? ''))));
-    this.onMessage('skip', c => this.hostOnly(c, () => { if (this.game && skip(this.game, Date.now())) this.changed(); }));
+    this.onMessage('skip', c => this.hostOnly(c, () => { if (this.status === 'playing' && this.game && skip(this.game, Date.now())) this.moved(); }));
     this.onMessage('rematch', c => this.hostOnly(c, () => this.rematch()));
     this.onMessage('sit', c => this.sit(c));
     this.onMessage('stand', c => this.stand(c));
@@ -74,14 +84,19 @@ export class ShowRoom extends Room {
     if (mine) {
       mine.sessionId = client.sessionId; mine.connected = true; mine.left = false;
       this.system(`${mine.name} is back.`);
+    } else if (player.tv) {
+      if (this.audience.size - this.watchers().length >= MAX_TVS) throw new Error('This table is already on a few TVs');
+      this.audience.set(client.sessionId, { ...player, wants: false, late: false });
     } else if (options?.watch || this.status !== 'waiting' || this.humanSeats() >= MAX_SEATS) {
-      if (this.audience.size >= MAX_AUDIENCE) throw new Error('The audience is full');
-      this.audience.set(client.sessionId, player);
-      this.system(`${player.name} joined the audience.`);
+      if (this.watchers().length >= MAX_AUDIENCE) throw new Error('The audience is full');
+      const late = this.status === 'playing' && !this.present.has(player.id);
+      this.audience.set(client.sessionId, { ...player, wants: !options?.watch, late });
+      this.system(late && !options?.watch ? `${player.name} is here for the next show.` : `${player.name} joined the audience.`);
     } else {
       this.takeSeat(client, player);
     }
     client.send('chatHistory', this.chat.slice(-80));
+    if (this.inGallery()) client.send('gallery', this.galleryArt());
     this.changed();
   }
 
@@ -118,6 +133,8 @@ export class ShowRoom extends Room {
   }
 
   /* ------------------------------------------------------------ seats */
+  /** The audience without the TVs. */
+  private watchers() { return [...this.audience.values()].filter(p => !p.tv); }
   private humanSeats() { return this.seats.filter(s => !s.bot).length; }
   private freeColor() { return COLORS.find(c => !this.seats.some(s => s.color === c)) ?? COLORS[this.seats.length % COLORS.length]; }
   private uniqueName(n: string) { let name = n, k = 2; while (this.seats.some(s => s.name === name)) name = `${n} ${k++}`; return name; }
@@ -131,7 +148,7 @@ export class ShowRoom extends Room {
 
   private sit(c: Client) {
     const p = this.audience.get(c.sessionId);
-    if (!p || this.status === 'playing') return;
+    if (!p || p.tv || this.status !== 'waiting') return;
     if (this.humanSeats() >= MAX_SEATS) return c.send('error', 'Every seat is taken');
     this.audience.delete(c.sessionId);
     this.takeSeat(c, p);
@@ -140,9 +157,9 @@ export class ShowRoom extends Room {
 
   private stand(c: Client) {
     const seat = this.seats.find(s => s.sessionId === c.sessionId);
-    if (!seat || this.status === 'playing') return;
+    if (!seat || this.status !== 'waiting') return;
     this.seats.splice(this.seats.indexOf(seat), 1);
-    this.audience.set(c.sessionId, { id: seat.id, name: seat.name, fam: seat.fam, kid: seat.kid });
+    this.audience.set(c.sessionId, { id: seat.id, name: seat.name, fam: seat.fam, kid: seat.kid, tv: false, wants: false, late: false });
     this.fixHost();
     this.changed();
   }
@@ -200,6 +217,7 @@ export class ShowRoom extends Room {
     if (config.pace !== 1) this.speed();
     this.matchId = `${this.roomId}-${randomUUID().slice(0, 8)}`;
     this.status = 'playing';
+    this.present = new Set([...this.seats, ...this.audience.values()].map(p => p.id));
     this.system(`The show starts: ${MODE_INFO[this.settings.mode].name}${this.game.ladder ? ' (ranked)' : ''}.`);
     this.loop?.clear();
     this.loop = this.clock.setInterval(() => this.step(), 250);
@@ -214,8 +232,19 @@ export class ShowRoom extends Room {
     const before = g.phase.k + g.si + ('idx' in g.phase ? g.phase.idx : '');
     if (!tick(g, Date.now(), seat => { const s = this.seats[seat]; return !!s && (s.bot || (s.connected && !s.left)); })) return;
     if (before !== g.phase.k + g.si + ('idx' in g.phase ? g.phase.idx : '') && config.pace !== 1) this.speed();
-    if (g.phase.k === 'over') this.finish();
+    this.moved();
+  }
+
+  /** The show moved on (a timer ran out, or the host skipped): save it if that was the end. */
+  private moved() {
+    if (this.game!.phase.k === 'over') this.finish();
     else this.changed();
+  }
+
+  private inGallery() { return !!this.game && ['gallery', 'galleryReveal'].includes(this.game.phase.k); }
+  private galleryArt(): GalleryArt {
+    const d = this.game!.doodle!;
+    return { drawings: Object.fromEntries(d.gallery.map(seat => [seat, d.drawings[seat] ?? []])) };
   }
 
   private finish() {
@@ -235,6 +264,14 @@ export class ShowRoom extends Room {
     if (this.status !== 'over') return;
     this.seats = this.seats.filter(s => s.bot || (s.connected && !s.left));
     this.game = null; this.status = 'waiting'; this.matchId = '';
+    // Whoever turned up during the show and wants to play sits down now, first come first seated.
+    for (const [sessionId, p] of [...this.audience]) {
+      p.late = false;
+      const client = this.clients.find(c => c.sessionId === sessionId);
+      if (!p.wants || !client || this.humanSeats() >= MAX_SEATS) continue;
+      this.audience.delete(sessionId);
+      this.takeSeat(client, p);
+    }
     this.fixHost();
     this.changed();
   }
@@ -245,11 +282,11 @@ export class ShowRoom extends Room {
     const seat = this.seats.findIndex(s => s.sessionId === c.sessionId);
     let r;
     if (seat >= 0) r = act(g, seat, a);
-    else { const p = this.audience.get(c.sessionId); if (!p) return; r = audienceAct(g, p.id, a); }
+    else { const p = this.audience.get(c.sessionId); if (!p || p.tv || p.late) return; r = audienceAct(g, p.id, a); }
     if (r.error) c.send('notice', { text: r.error, error: !r.ok });
     if (!r.ok) return;
     this.step();
-    this.changed();
+    this.pending ??= this.clock.setTimeout(() => this.changed(), BATCH_MS);
   }
 
   /* ------------------------------------------------------------ chat and reports */
@@ -288,20 +325,23 @@ export class ShowRoom extends Room {
   }
 
   private changed() {
+    this.pending?.clear(); this.pending = null;
+    // Up to 14 drawings: send them once, when the gallery opens, instead of in every view.
+    if (this.inGallery() && this.artSent !== this.matchId) { this.artSent = this.matchId; this.broadcast('gallery', this.galleryArt()); }
     const seats: SeatInfo[] = this.seats.map(s => ({ id: s.id, name: s.name, bot: s.bot, kid: s.kid, color: s.color, connected: s.bot || s.connected, host: s.id === this.hostId, fam: s.fam }));
-    const audience = [...this.audience.values()].map(p => ({ id: p.id, name: p.name }));
+    const audience = this.watchers().map(p => ({ id: p.id, name: p.name }));
     const kidsLock = this.game ? this.game.level === 'kids' && this.settings.level !== 'kids' : effectiveLevel(this.settings, this.seats.map(s => ({ id: s.id, name: s.name, bot: s.bot, kid: s.kid, color: s.color }))) === 'kids' && this.settings.level !== 'kids';
     const base = { roomId: this.roomId, settings: this.settings, status: this.status, seats, audience, kidsLock, rankedNote: this.rankedNote(), now: Date.now() };
     for (const c of this.clients) {
       const seat = this.seats.findIndex(s => s.sessionId === c.sessionId);
       const aud = this.audience.get(c.sessionId);
       const v: TableView = {
-        ...base, you: seat >= 0 ? seat : null, youAudience: !!aud, host: seat >= 0 && this.seats[seat].id === this.hostId,
-        game: this.game ? viewFor(this.game, seat >= 0 ? seat : null, aud?.id) : null,
+        ...base, you: seat >= 0 ? seat : null, youAudience: !!aud, late: !!aud?.late, host: seat >= 0 && this.seats[seat].id === this.hostId,
+        game: this.game ? viewFor(this.game, seat >= 0 ? seat : null, aud && !aud.tv && !aud.late ? aud.id : undefined) : null,
       };
       c.send('view', v);
     }
-    seatRegistry.set(this.roomId, [...this.seats.filter(s => !s.bot).map(s => s.id), ...audience.map(a => a.id)]);
+    seatRegistry.set(this.roomId, [...this.seats.filter(s => !s.bot).map(s => s.id), ...[...this.audience.values()].map(a => a.id)]);
     void this.publishMeta();
   }
 
@@ -312,7 +352,7 @@ export class ShowRoom extends Room {
       level: g ? g.level : effectiveLevel(this.settings, this.seats.map(s => ({ id: s.id, name: s.name, bot: s.bot, kid: s.kid, color: s.color }))),
       ranked: g ? !!g.ladder : this.settings.ranked && rankable(this.settings.mode),
       status: this.status, open: this.settings.open,
-      seats: this.seats.map(s => ({ id: s.id, name: s.name, fam: s.fam, bot: s.bot })), humans: this.humanSeats(), audience: this.audience.size, max: MAX_SEATS,
+      seats: this.seats.map(s => ({ id: s.id, name: s.name, fam: s.fam, bot: s.bot })), humans: this.humanSeats(), audience: this.watchers().length, max: MAX_SEATS,
       progress: g ? (g.phase.k === 'over' ? 'Results' : g.plan[g.si].label) : 'Waiting room',
     };
     const key = JSON.stringify(meta);

@@ -1,11 +1,11 @@
 import type { Room } from 'colyseus.js';
 import { onLooksChange } from './cosmetics.js';
 import {
-  ANSWER_MAX, GAME_INFO, LEVEL_LABEL, LIE_MAX, MODE_INFO, MODES, rankable,
-  type ChatLine, type Level, type Mode, type SeatInfo, type TableSettings, type TableView, type View,
+  ANSWER_MAX, BIG_OVER, GAME_INFO, LEVEL_LABEL, LIE_MAX, MAX_SEATS, MODE_INFO, MODES, isBig, rankable,
+  type ChatLine, type GalleryArt, type Level, type Mode, type SeatInfo, type TableSettings, type TableView, type View,
 } from '@llr/rules';
 import { clearCams, renderCams } from './cams.js';
-import { chips, introHow, newCtrl, newStage, who } from './games.js';
+import { chips, gains, introHow, newCtrl, newStage, setGalleryArt, who, whoList } from './games.js';
 import { wireDraw } from './draw.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
@@ -52,6 +52,7 @@ export function adopt(r: Room) {
   r.onMessage('notice', (n: { text: string; error?: boolean }) => toast(n.text, { error: n.error }));
   r.onMessage('error', (t: string) => toast(String(t), { error: true }));
   r.onMessage('ratings', (d: { ratings?: typeof ratings }) => { ratings = d.ratings ?? []; stageKey = ''; render(); });
+  r.onMessage('gallery', (g: GalleryArt) => { setGalleryArt(g.drawings ?? {}); stageKey = ''; ctrlKey = ''; if (T) render(); });
   r.onMessage('pong', () => {});
   r.onLeave(code => {
     if (room !== r) return;
@@ -94,10 +95,17 @@ function wire() {
   });
   $('#stage').addEventListener('click', e => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-rm]');
-    if (b) room?.send('removeSeat', { seat: Number(b.dataset.rm) });
+    if (!b || !T) return;
+    const s = T.seats[Number(b.dataset.rm)];
+    if (s?.bot) return room?.send('removeSeat', { seat: Number(b.dataset.rm) });
+    if (!s) return;
+    const m = modal(`<h2>Remove ${esc(s.name)}?</h2><p class="muted">They leave this table and can't come back to it tonight.</p><div class="row2"><button class="btn ghost wide" id="rmNo">Keep them</button><button class="btn coral wide" id="rmYes">Remove</button></div>`);
+    $('#rmNo', m.el).onclick = () => m.close();
+    $('#rmYes', m.el).onclick = () => { removePlayer(s); m.close(); };
   });
   voice.onChange(() => { renderAv(); if (T) cams(); });
   matchMedia('(max-width: 760px)').addEventListener('change', () => { if (T) cams(); });
+  addEventListener('resize', fitStage);
   bridge.onChange(() => { if (T && !T.game) { stageKey = ''; render(); } });
   // Typing in the controller: Enter sends.
   $('#ctrl').addEventListener('keydown', e => {
@@ -107,16 +115,18 @@ function wire() {
 }
 
 /* ------------------------------------------------------------------ voice and cameras */
-async function ensureVoice() {
+async function ensureVoice(ask = false) {
   if (!T || !room) return;
   const seated = T.you != null;
   const key = `table:${T.roomId}`;
   if (voiceKey === key + seated) return;
   voiceKey = key + seated;
+  // Same room as the TV: joining voice would echo, so wait until its owner taps Mic or Camera.
+  if (bridge.quiet && !ask) return renderAv();
   try {
     voiceErr = '';
     if (voice.key === key) await voice.leave();
-    await voice.join(key, { mic: seated, cam: seated });
+    await voice.join(key, { mic: seated && !bridge.quiet, cam: seated && !bridge.quiet });
   } catch (e: any) {
     voiceErr = e?.message || 'Voice is unavailable';
   }
@@ -126,7 +136,7 @@ async function ensureVoice() {
 async function toggle(kind: 'mic' | 'cam') {
   if (!voice.room) {
     voiceKey = '';
-    await ensureVoice();
+    await ensureVoice(true);
     if (!voice.room) return toast(voiceErr || 'Voice is unavailable', { error: true });
   }
   if (kind === 'mic') await voice.setMic(!voice.micOn);
@@ -134,7 +144,7 @@ async function toggle(kind: 'mic' | 'cam') {
 }
 
 function renderAv() {
-  const down = !voice.room;
+  const down = !voice.room && !(bridge.quiet && !voiceErr); // a quiet phone simply has them off
   for (const [id, on, label, icon] of [['#micBtn', voice.micOn, 'Mic', MIC], ['#camBtn', voice.camOn, 'Camera', CAM]] as const) {
     const b = $(id);
     b.className = `avbtn ${down ? 'down' : on ? 'on' : 'off'}`;
@@ -167,7 +177,12 @@ function tapSeat(s: SeatInfo) {
     </div>`);
   $('#sMute', m.el).onclick = () => { voice.setMuted(s.id, !muted); m.close(); };
   $('#sReport', m.el).onclick = () => { m.close(); report(s.id, s.name); };
-  const k = $('#sKick', m.el); if (k) k.onclick = () => { room?.send('kick', { playerId: s.id }); m.close(); };
+  const k = $('#sKick', m.el); if (k) k.onclick = () => { removePlayer(s); m.close(); };
+}
+
+function removePlayer(s: SeatInfo) {
+  room?.send('kick', { playerId: s.id });
+  bridge.kicked(s.id);
 }
 
 function report(id: string, name: string) {
@@ -206,8 +221,9 @@ function render() {
   const lvl: Level = g ? g.level : T.kidsLock ? 'kids' : T.settings.level;
   $('#tSub').textContent = [modeName(T.settings.mode), `${LEVEL_LABEL[lvl]} prompts`, g ? (g.ladder ? 'Ranked' : 'Casual') : T.settings.ranked ? 'Ranked' : 'Casual', g && g.phase !== 'over' ? g.segment.label : ''].filter(Boolean).join(' · ');
   if (T.youAudience) bridge.setTable(null);
-  else bridge.setTable({ id: T.roomId, name: T.settings.name, status: T.status === 'waiting' ? 'waiting' : T.status === 'over' ? 'over' : 'playing', host: !!T.host, openSeats: T.status === 'waiting' ? Math.max(0, 8 - T.seats.length) : 0 });
+  else bridge.setTable({ id: T.roomId, name: T.settings.name, status: T.status === 'waiting' ? 'waiting' : T.status === 'over' ? 'over' : 'playing', host: !!T.host, openSeats: T.status === 'waiting' ? Math.max(0, MAX_SEATS - T.seats.length) : 0 });
   document.body.classList.toggle('audience', T.youAudience);
+  document.body.classList.toggle('crowd', T.seats.length > BIG_OVER);
   void ensureVoice();
   renderAv();
   tickClock();
@@ -219,17 +235,28 @@ function render() {
     $$('#stage .cam').forEach(t => $('#camsL').appendChild(t));
     $('#stage').innerHTML = !g ? waitingStage() : stage(g);
     $('#stage').dataset.phase = g?.phase ?? 'waiting';
+    fitStage();
   }
   cams();
-  const ck = JSON.stringify([T.status, T.you, T.host, T.youAudience, T.settings, T.seats.length, ctrlData(g), [...editing]]);
+  const ck = JSON.stringify([T.status, T.you, T.host, T.youAudience, T.late, T.settings, T.seats.length, ctrlData(g), [...editing]]);
   if (ck !== ctrlKey) { ctrlKey = ck; paintCtrl(!g ? waitingCtrl() : ctrl(g)); }
-  $('.centre').classList.toggle('input', !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad, #ctrl [data-buzz], #ctrl [data-cwtap], #ctrl [data-cwclue]'));
+  $('.centre').classList.toggle('input', !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fav], #ctrl [data-guessr], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad, #ctrl [data-buzz], #ctrl [data-cwtap], #ctrl [data-cwclue]'));
+}
+
+/** On a TV, make the stage as big as it can be without scrolling: nobody can scroll a TV, and it's read from the couch. */
+function fitStage() {
+  if (!bridge.isTv) return;
+  const el = $('#stage');
+  for (const z of [1.9, 1.75, 1.6, 1.45, 1.3, 1.15, 1, 0.9, 0.8, 0.7]) {
+    el.style.setProperty('--fit', String(z));
+    if (el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1) return;
+  }
 }
 
 const stageData = (g: View | null) => g && { p: g.phase, si: g.si, m: g.matchup, f: g.final, k: g.fake, s: g.standings, w: g.waiting, d: g.players.map(p => [p.done, p.score]), o: g.odd, q: g.poll, dd: g.doodle && { ...g.doodle, drawing: g.doodle.drawing?.length ?? 0 }, c: g.charades, cw: g.codeword, bz: g.buzz };
 const ctrlData = (g: View | null) => g && {
-  p: g.phase, si: g.si, w: g.write, m: g.matchup && [g.matchup.n, g.matchup.vote, g.matchup.canVote, !!g.matchup.reveal], f: g.final && [g.final.picks, g.final.answers.length, !!g.final.reveal], k: g.fake && [g.fake.pick, g.fake.options.length, !!g.fake.reveal],
-  o: g.odd && [g.odd.word, g.odd.clueN, g.odd.myClue, g.odd.myVote, g.odd.amOdd, g.phase === 'oddVote' ? g.odd.clues : 0, !!g.odd.reveal],
+  p: g.phase, si: g.si, w: g.write, g: g.doodle?.gallery, cr: g.codeword?.crew, m: g.matchup && [g.matchup.n, g.matchup.vote, g.matchup.canVote, !!g.matchup.reveal], f: g.final && [g.final.picks, g.final.answers.length, !!g.final.reveal], k: g.fake && [g.fake.pick, g.fake.options.length, !!g.fake.reveal],
+  o: g.odd && [g.odd.word, g.odd.clueN, g.odd.myClue, g.odd.myVotes, g.odd.mySteal, g.odd.amOdd, g.phase === 'oddVote' ? g.odd.clues : 0, !!g.odd.reveal],
   q: g.poll && [g.poll.yes, g.poll.guess, g.poll.n, !!g.poll.reveal],
   dd: g.doodle && [g.doodle.prompt, g.doodle.drawn, g.doodle.n, g.doodle.artist, g.doodle.myFake, g.doodle.pick, g.doodle.options.length, !!g.doodle.points],
   c: g.charades && [g.charades.n, g.charades.actor, g.charades.word, g.charades.skips, g.charades.iGot, g.charades.tries, g.charades.actor === g.you ? g.charades.got.length : 0],
@@ -259,10 +286,11 @@ function waitingStage(): string {
       ${s.bot ? '<span class="botface sm">🤖</span>' : bridge.avatarImg(s.id, s.name, 40)}
       <b>${esc(s.name)}</b>
       <span class="tags">${s.host ? '<em class="pill amber">Host</em>' : ''}${s.kid ? '<em class="pill">Kid</em>' : ''}${s.bot ? '<em class="pill">Bot</em>' : ''}${!s.connected ? '<em class="pill">Away</em>' : ''}</span>
-      ${t.host && s.bot ? `<button class="x" data-rm="${i}" title="Remove bot">✕</button>` : ''}
+      ${t.host && !s.host ? `<button class="x" data-rm="${i}" title="Remove ${esc(s.name)}" aria-label="Remove ${esc(s.name)}">✕</button>` : ''}
     </div>`).join('');
-  const open = Math.max(0, 8 - t.seats.length);
-  const empties = Array.from({ length: Math.min(open, 8) }, () => '<div class="wseat empty"><span class="plus">+</span><b>Open seat</b></div>').join('');
+  // A few open seats, not all twenty: enough to show there's room.
+  const open = Math.min(Math.max(0, MAX_SEATS - t.seats.length), Math.max(2, BIG_OVER - t.seats.length));
+  const empties = Array.from({ length: open }, () => '<div class="wseat empty"><span class="plus">+</span><b>Open seat</b></div>').join('');
   const invited = bridge.invitedHtml(t.roomId, t.seats.map(s => s.id), 'wseat invited');
   const mi = t.settings.mode === 'show' ? null : GAME_INFO[t.settings.mode];
   return `<div class="wait">
@@ -278,8 +306,8 @@ function waitingCtrl(): string {
   const t = T!;
   if (t.status === 'over') return '';
   if (t.youAudience) {
-    return `<div class="cmsg"><b>You're in the audience.</b><span>You can vote once the show starts.</span>
-      ${t.seats.length < 8 ? '<button class="btn amber" data-cmd="sit">Take a seat</button>' : ''}</div>`;
+    return `<div class="cmsg"><b>You're in the audience.</b><span>${t.seats.filter(s => !s.bot).length >= MAX_SEATS ? `All ${MAX_SEATS} seats are taken. ` : ''}You can vote once the show starts.</span>
+      ${t.seats.filter(s => !s.bot).length < MAX_SEATS ? '<button class="btn amber" data-cmd="sit">Take a seat</button>' : ''}</div>`;
   }
   if (!t.host) {
     const host = t.seats.find(s => s.host);
@@ -301,15 +329,17 @@ function waitingCtrl(): string {
     </div>
     <div class="row">
       ${bridge.inviteButtonHtml('Invite friends', 'btn ghost')}
-      <button class="btn ghost" data-cmd="addBot" ${t.seats.length >= 8 ? 'disabled' : ''}>Add a bot</button>
+      <button class="btn ghost" data-cmd="addBot" ${t.seats.length >= MAX_SEATS ? 'disabled' : ''}>Add a bot</button>
       <div class="grow"></div>
-      <span class="muted small">${t.seats.length < min ? `Needs ${min} players` : `${t.seats.length} players`}</span>
+      <span class="muted small">${t.seats.length < min ? `Needs ${min} players` : `${t.seats.length} of ${MAX_SEATS} players`}</span>
       <button class="btn amber big" data-cmd="start" ${t.seats.length < min ? 'disabled' : ''}>Start the show</button>
     </div>
   </div>`;
 }
 
 /* ------------------------------------------------------------------ the show: stage */
+const LT = ['A', 'B', 'C', 'D'];
+const doneChips = (g: View) => `<div class="dones">${g.players.filter(p => !p.bot).map(p => `<span class="done${p.done ? ' y' : ''}" style="--c:${p.color}">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`).join('')}</div>`;
 const blankify = (t: string) => esc(t).replace(/_{3,}/g, '<span class="blank">_____</span>');
 
 function stage(g: View): string {
@@ -321,26 +351,27 @@ function stage(g: View): string {
     case 'intro': {
       const info = GAME_INFO[seg.game];
       const how = seg.game === 'quip'
-        ? seg.final ? 'Everyone answers the same prompt. Then pick your three favourites.' : 'Answer two prompts. Each one goes head to head with someone else’s answer, and the table votes.'
-        : seg.game === 'fake' ? 'Here comes a true fact with a blank. Write a fake answer to fool everyone, then find the truth.' : introHow(seg.game);
+        ? seg.final ? 'Everyone answers the same prompt. Then pick your three favorites.' : isBig(g.players.length) ? 'Answer one prompt. You share it with two or three other people, and everyone else votes for the funniest.' : 'Answer two prompts. Each one goes head to head with someone else’s answer, and the table votes.'
+        : seg.game === 'fake' ? 'Here comes a true fact with a blank. Write a fake answer to fool everyone, then find the truth.' : introHow(seg.game, g.players.length);
       return `<div class="intro"><span class="kicker">${esc(seg.label)}</span><h1>${esc(info.name)}</h1><p>${how}</p>${seg.mult > 1 ? `<span class="mult">Points ×${seg.mult}</span>` : ''}</div>`;
     }
     case 'write': {
-      const done = g.players.map((p, i) => ({ p, i })).filter(x => !x.p.bot);
       const prompt = g.fake ? `<div class="fact">${blankify(g.fake.fact)}</div>` : g.final ? `<div class="prompt big">${esc(g.final.prompt)}</div>` : '<h2>Everyone’s writing</h2>';
       return `${head}<div class="writing">${prompt}
-        <p class="muted">${g.waiting ? `Waiting on ${g.waiting} ${g.waiting === 1 ? 'player' : 'players'}…` : 'All in!'}</p>
-        <div class="dones">${done.map(x => `<span class="done${x.p.done ? ' y' : ''}" style="--c:${x.p.color}">${x.p.done ? '✓ ' : ''}${esc(x.p.name)}</span>`).join('')}</div></div>`;
+        <p class="muted">${g.waiting ? `Waiting on ${whoList(g, g.waiting)}…` : 'All in!'}</p>
+        ${doneChips(g)}</div>`;
     }
     case 'vote':
     case 'reveal': {
       const m = g.matchup!;
       const r = m.reveal;
-      const card = (side: 0 | 1) => {
+      const many = m.answers.length > 2;
+      const best = Math.max(0, ...(r?.points ?? []));
+      const card = (side: number) => {
         const pts = r?.points[side] ?? 0;
         const sweep = r?.sweep === side;
-        return `<div class="ans ${side ? 'b' : 'a'}${r ? (pts >= (r.points[1 - side] ?? 0) && pts > 0 ? ' win' : '') : ''}" ${r ? `style="--c:${g.players[r.seats[side]]?.color}"` : ''}>
-          <span class="lt">${side ? 'B' : 'A'}</span>
+        return `<div class="ans ${LT[side].toLowerCase()}${r && pts > 0 && pts === best ? ' win' : ''}" ${r ? `style="--c:${g.players[r.seats[side]]?.color}"` : ''}>
+          <span class="lt">${LT[side]}</span>
           <div class="txt">${esc(m.answers[side] || '(no answer)')}</div>
           ${r ? `<div class="by">${who(g, r.seats[side])}${r.auto[side] ? ' <em class="pill">filled in</em>' : ''}</div>
             <div class="votes">${chips(g, r.votes[side])}${r.aud[side] ? `<span class="chip aud">+${r.aud[side]} audience</span>` : ''}</div>
@@ -348,7 +379,7 @@ function stage(g: View): string {
         </div>`;
       };
       return `${head}<div class="match"><div class="mn">Matchup ${m.n} of ${m.of}</div><div class="prompt">${esc(m.prompt)}</div>
-        <div class="vs">${card(0)}<span class="vsx">VS</span>${card(1)}</div></div>`;
+        <div class="vs${many ? ' many' : ''}">${many ? m.answers.map((_, i) => card(i)).join('') : `${card(0)}<span class="vsx">VS</span>${card(1)}`}</div></div>`;
     }
     case 'finalVote':
     case 'finalReveal': {
@@ -367,9 +398,10 @@ function stage(g: View): string {
           <div class="by">${o.truth ? '<b class="pill good">THE TRUTH</b>' : o.house ? '<em class="pill">House fake</em>' : `Fake by ${o.by.map(b => who(g, b)).join(' & ')}`}</div>
           <div class="votes">${o.pickers.length ? chips(g, o.pickers) : '<span class="muted small">Nobody fell for it</span>'}${o.aud ? `<span class="chip aud">+${o.aud} audience</span>` : ''}</div>
         </div>`).join('')}</div>
-        ${f.points ? `<div class="gains">${f.points.map((p, i) => (p ? `<span class="chip" style="--c:${g.players[i].color}">${esc(g.players[i].name)} +${fmt(p)}</span>` : '')).join('')}</div>` : ''}</div>`;
+        ${f.more ? `<p class="muted small center">${f.more} more ${f.more === 1 ? 'fake' : 'fakes'} fooled someone too.</p>` : ''}${f.points ? gains(g, f.points) : ''}</div>`;
       }
-      return `${head}<div class="fake"><div class="fact">${blankify(f.fact)}</div><p class="muted">Which one is true?</p><div class="opts">${f.options.map((o, i) => `<div class="opt${f.pick === i ? ' on' : ''}">${esc(o.text)}</div>`).join('')}</div></div>`;
+      if (f.dealt) return `${head}<div class="fake center"><div class="fact">${blankify(f.fact)}</div><h2>Find the truth on your phone</h2><p class="muted">Everyone gets the truth and a few of the fakes. ${g.waiting ? `Waiting on ${whoList(g, g.waiting)}…` : 'All in!'}</p>${doneChips(g)}</div>`;
+      return `${head}<div class="fake"><div class="fact">${blankify(f.fact)}</div><p class="muted">Which one is true?</p><div class="opts">${f.options.map(o => `<div class="opt${f.pick === o.key ? ' on' : ''}">${esc(o.text)}</div>`).join('')}</div></div>`;
     }
     case 'scores':
       return `${head}${standingsHtml(g, 'Scores so far')}`;
@@ -382,10 +414,10 @@ function stage(g: View): string {
 function standingsHtml(g: View, title: string) {
   const st = g.standings ?? [];
   const top = Math.max(1, ...st.map(s => s.score));
-  return `<div class="scores"><h2>${title}</h2>${st.map(s => {
+  return `<div class="scores"><h2>${title}</h2><div class="srows" style="--rows:${Math.ceil(st.length / 2)}">${st.map(s => {
     const p = g.players[s.seat];
     return `<div class="srow" style="--c:${p.color}"><span class="pl">${s.place}</span><span class="nm">${esc(p.name)}</span><div class="bar"><i style="width:${Math.max(3, (s.score / top) * 100)}%"></i></div><b>${fmt(s.score)}</b>${p.delta ? `<em>${signed(p.delta)}</em>` : '<em></em>'}</div>`;
-  }).join('')}</div>`;
+  }).join('')}</div></div>`;
 }
 
 function results(g: View): string {
@@ -406,7 +438,7 @@ function results(g: View): string {
     <span class="kicker">That's the show!</span>
     <div class="podium">${[1, 0, 2].map(k => pod[k]).filter(Boolean).map(s => `<div class="pod p${s.place}" style="--c:${g.players[s.seat].color}"><span class="pl">${s.place === 1 ? '🏆' : s.place}</span><b>${esc(g.players[s.seat].name)}</b><em>${fmt(s.score)}</em></div>`).join('')}</div>
     ${standingsHtml(g, 'Final scores')}
-    ${best ? `<div class="best"><span>Crowd favourite</span><q>${esc(best.s.best)}</q>${who(g, best.i)}</div>` : ''}
+    ${best ? `<div class="best"><span>Crowd favorite</span><q>${esc(best.s.best)}</q>${who(g, best.i)}</div>` : ''}
     ${awards.length ? `<div class="awards">${awards.join('')}</div>` : ''}
     ${g.ladder ? `<div class="rating">${mine ? `Your ${esc(g.ladder === 'night' ? 'Full show' : modeName(g.mode))} rating: <b>${fmt(mine.before)} → ${fmt(mine.after)}</b> <em class="${mine.after >= mine.before ? 'up' : 'down'}">${signed(mine.after - mine.before)}</em> · ${rankName(mine.after)}` : ratings ? 'Ratings updated on the launcher.' : 'Updating ratings…'}</div>` : '<div class="rating muted">Casual show: no rating change.</div>'}
   </div>`;
@@ -417,12 +449,13 @@ function ctrl(g: View): string {
   const t = T!;
   const skip = t.host && g.phase !== 'over' ? '<button class="btn ghost small skip" data-cmd="skip" title="Move on now">Skip timer</button>' : '';
   const audience = t.youAudience;
+  if (t.late && g.phase !== 'over') return '<div class="cbody"><div class="cmsg"><b>This game already started.</b><span>Watch along! You get a seat when the host sets up the next one.</span></div></div>';
   const wrap = (inner: string) => `<div class="cbody">${inner}</div>${skip}`;
   const extra = newCtrl(g, { audience, pad, wrap });
   if (extra != null) return g.phase === 'draw' && g.doodle?.prompt ? extra + skip : extra;
   switch (g.phase) {
     case 'intro':
-      return wrap(`<div class="cmsg"><b>Get ready…</b><span>${audience ? 'You can vote from the audience.' : g.segment.game === 'doodle' ? 'Your drawing pad shows up here.' : g.segment.game === 'charades' ? 'Step back from your camera so the table can see you act.' : 'Your writing pad shows up here.'}</span></div>`);
+      return wrap(`<div class="cmsg"><b>Get ready…</b><span>${audience ? 'You can vote from the audience.' : g.segment.game === 'doodle' ? 'Your drawing pad shows up here.' : g.segment.game === 'charades' ? (isBig(g.players.length) ? 'If you’re up, stand where the room can see you.' : 'Step back from your camera so the table can see you act.') : 'Your writing pad shows up here.'}</span></div>`);
     case 'write': {
       const w = g.write;
       if (!w) return wrap(`<div class="cmsg"><b>The players are writing.</b><span>You'll vote in a moment.</span></div>`);
@@ -435,19 +468,19 @@ function ctrl(g: View): string {
     case 'vote': {
       const m = g.matchup!;
       if (!m.canVote) return wrap(`<div class="cmsg"><b>One of these is yours!</b><span>Sit tight while everyone votes.</span></div>`);
-      return wrap(`<p class="ask">Which answer is funnier?</p><div class="vbtns">${[0, 1].map(s => `<button class="vbtn ${s ? 'b' : 'a'}${m.vote === s ? ' on' : ''}" data-vote="${s}"><span class="lt">${s ? 'B' : 'A'}</span>${esc(m.answers[s] || '(no answer)')}</button>`).join('')}</div>`);
+      return wrap(`<p class="ask">${m.answers.length > 2 ? 'Which answer is funniest?' : 'Which answer is funnier?'}</p><div class="vbtns">${m.answers.map((_, s) => `<button class="vbtn ${LT[s].toLowerCase()}${m.vote === s ? ' on' : ''}" data-vote="${s}"><span class="lt">${LT[s]}</span>${esc(m.answers[s] || '(no answer)')}</button>`).join('')}</div>`);
     }
     case 'finalVote': {
       const f = g.final!;
       const picks = new Set(f.picks);
-      return wrap(`<p class="ask">Pick up to 3 favourites <span class="muted">(${picks.size} of 3)</span></p><div class="fbtns">${f.answers.map(a => `<button class="fbtn${picks.has(a.key) ? ' on' : ''}" data-fpick="${a.key}" ${a.mine ? 'disabled' : ''}><span class="n">${a.key + 1}</span>${esc(a.text)}${a.mine ? ' <em>(yours)</em>' : ''}</button>`).join('')}</div>`);
+      return wrap(`<p class="ask">Pick up to 3 favorites <span class="muted">(${picks.size} of 3)</span></p><div class="fbtns">${f.answers.map(a => `<button class="fbtn${picks.has(a.key) ? ' on' : ''}" data-fpick="${a.key}" ${a.mine ? 'disabled' : ''}><span class="n">${a.key + 1}</span>${esc(a.text)}${a.mine ? ' <em>(yours)</em>' : ''}</button>`).join('')}</div>`);
     }
     case 'pick': {
       const f = g.fake!;
-      return wrap(`<p class="ask">Find the truth</p><div class="fbtns">${f.options.map((o, i) => `<button class="fbtn${f.pick === i ? ' on' : ''}" data-pick="${i}" ${o.mine ? 'disabled' : ''}>${esc(o.text)}${o.mine ? ' <em>(your fake)</em>' : ''}</button>`).join('')}</div>`);
+      return wrap(`<p class="ask">Find the truth</p><div class="fbtns">${f.options.map(o => `<button class="fbtn${f.pick === o.key ? ' on' : ''}" data-pick="${o.key}" ${o.mine ? 'disabled' : ''}>${esc(o.text)}${o.mine ? ' <em>(your fake)</em>' : ''}</button>`).join('')}</div>`);
     }
     case 'over':
-      return `<div class="cbody"><div class="row center">${t.host ? '<button class="btn amber big" data-cmd="rematch">Play again</button>' : '<span class="muted">The host can start another show.</span>'}<button class="btn ghost big" data-cmd="hub">Back to the hub</button></div></div>`;
+      return `<div class="cbody"><div class="row center">${t.host ? '<button class="btn amber big" data-cmd="rematch">Play again</button>' : `<span class="muted">${audience ? 'The host can start another show. If you came to play, you get a seat then.' : 'The host can start another show.'}</span>`}<button class="btn ghost big" data-cmd="hub">Back to the hub</button></div></div>`;
     default: {
       const me = g.you != null ? g.players[g.you] : null;
       return wrap(`<div class="cmsg"><b>${me ? `You have ${fmt(me.score)} points` : 'Watching the show'}</b><span>${g.phase === 'scores' ? 'Next round coming up.' : 'Eyes on the stage!'}</span></div>`);
@@ -488,12 +521,23 @@ function wireCtrl(el: HTMLElement) {
   }));
   $$('[data-edit]', el).forEach(b => (b.onclick = () => { editing.add(b.dataset.edit!); render(); }));
   $$('[data-vote]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'vote', side: Number(b.dataset.vote) })));
+  $$('[data-fav]', el).forEach(b => (b.onclick = () => {
+    const mine = T?.game?.doodle?.gallery?.favs ?? [], x = Number(b.dataset.fav);
+    const seats = mine.includes(x) ? mine.filter(y => y !== x) : [...mine, x];
+    if (seats.length > 3) return toast('You can pick 3. Tap one to unpick it.');
+    room?.send('act', { t: 'favs', seats });
+  }));
+  $$<HTMLInputElement>('[data-guessr]', el).forEach(b => {
+    b.oninput = () => { $('#guessOut', el).textContent = b.value; };
+    b.onchange = () => room?.send('act', { t: 'poll', guess: Number(b.value) });
+  });
   $$('[data-pick]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'pick', option: Number(b.dataset.pick) })));
   $$('[data-accuse]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'accuse', seat: Number(b.dataset.accuse) })));
   $$('[data-yes]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'poll', yes: b.dataset.yes === '1' })));
   $$('[data-guessn]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'poll', guess: Number(b.dataset.guessn) })));
   $$('[data-tpick]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'titlePick', option: Number(b.dataset.tpick) })));
   $$('[data-skipword]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'skipWord' })));
+  $$('[data-allgot]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'allGot' })));
   $$('[data-buzz]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'buzz', choice: Number(b.dataset.buzz) })));
   $$('[data-cwtap]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'cwTap', card: Number(b.dataset.cwtap) })));
   $$('[data-cwpass]', el).forEach(b => (b.onclick = () => room?.send('act', { t: 'cwPass' })));
