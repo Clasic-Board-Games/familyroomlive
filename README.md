@@ -15,6 +15,9 @@ while the whole table watches the stage.
 - **Odd One Out**: everyone gets the same secret word except one player; two rounds of one-word clues, then vote. A
   caught odd one can steal the round by naming the table's word. Needs 4 players.
 - **Family Poll**: answer a yes-or-no question in secret, then guess how many said yes. Exact guesses score 1,000.
+- **Piggy Panic**: the family dice game Bank. Everyone feeds one pig: two dice go around the table and add to one pot.
+  Tap Bank to take the whole pot and sit out the round. Rolls 1 to 3 are safe (a 7 is worth 70, doubles count what they
+  show). From roll 4, doubles double the pot and a 7 smashes the pig: everyone still in gets nothing. 10, 15 or 20 rounds.
 
 Rules that matter:
 
@@ -26,7 +29,7 @@ Rules that matter:
   again in its next games until that pack runs out. If a kid account sits at the table, the show uses Kids
   prompts. A word filter swaps blocked answers for the prompt's safe answer and blocks fake answers and chat lines.
 - Ranked when the host picks Ranked and 4 or more people sit (bots never count). Ladders: `quip-clash`, `fake-out`,
-  `doodle-dupe`, `odd-one-out`, `family-poll` and `night` (the Full show, the launcher's primary ladder). The launcher rates with OpenSkill; leaving early ranks you last.
+  `doodle-dupe`, `odd-one-out`, `family-poll`, `piggy-panic` and `night` (the Full show, the launcher's primary ladder). The launcher rates with OpenSkill; leaving early ranks you last.
 - Answers are anonymous until the reveal, nobody votes on their own answer, and every player can report another
   (POST /v1/reports on the launcher).
 
@@ -44,6 +47,7 @@ Tables of 9 to 20 play shorter rounds (`isBig` in `packages/rules/src/engine.ts`
 | Family Poll | A slider, and points that fade out over a quarter of the table |
 | Codeword Crew | A word turns over once more than half the crew votes for it |
 | Buzz Off! | Nothing |
+| Piggy Panic | Nothing. Everyone gets 3 seconds to bank after each risky roll, then the next person has 10 seconds to throw (4 if they let the clock do it last time) |
 
 A TV (launcher token role `tv`) only shows the table: it isn't in the audience list and can't vote. The stage on a TV
 scales itself to the biggest size that fits. 
@@ -51,6 +55,10 @@ Tables with more than 8 people, tables on a TV, and phones that scanned the TV's
 "Where are you playing from?". **In the room** means no mic, no camera, no camera button and no camera tile, just a small
 name row. **Somewhere else** joins the call with mic and camera. The TV plays the remote players' video and sound. Players
 can change their answer with the button in the top bar (`place` in `TableView.seats`).
+
+Piggy Panic's stage and buttons (`packages/client/src/piggy.ts`) stay in the page between updates, so the dice animation and
+a tap on Bank are never cut off. The server rolls the dice and closes banking the moment they're thrown. A player who
+drops banks like a bot until they're back.
 
 ## Layout
 

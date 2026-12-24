@@ -1,12 +1,14 @@
 import type { Room } from 'colyseus.js';
 import { onLooksChange } from './cosmetics.js';
 import {
-  ANSWER_MAX, BIG_OVER, GAME_INFO, LEVEL_LABEL, LIE_MAX, MAX_SEATS, MODE_INFO, MODES, isBig, rankable,
+  ANSWER_MAX, BIG_OVER, GAME_INFO, LEVEL_LABEL, LIE_MAX, MAX_SEATS, MODE_INFO, MODES, PIGGY_ROUNDS, isBig, rankable,
   type ChatLine, type GalleryArt, type Level, type Mode, type Place, type SeatInfo, type TableSettings, type TableView, type View,
 } from '@llr/rules';
 import { clearCams, renderCams } from './cams.js';
 import { chips, gains, introHow, newCtrl, newStage, setGalleryArt, who, whoList } from './games.js';
 import { wireDraw } from './draw.js';
+import { isPiggyPhase, leavePiggy, pigArt, renderPiggy, renderPiggyCtrl } from './piggy.js';
+import { turnAlerts } from './launcher-turn.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
 import { isKid, rankName } from './launcher.js';
@@ -37,6 +39,8 @@ const CAM = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke=
 const SLASH = '<svg class="slash" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 4l16 16"/></svg>';
 
 const now = () => Date.now() + offset;
+/** Piggy Panic is all dice: no prompts to pick a level for. */
+const hasPrompts = (m: Mode) => m !== 'piggy';
 const modeName = (m: Mode) => (m === 'show' ? 'Full show' : MODE_INFO[m].name);
 
 /* ------------------------------------------------------------------ joining and leaving */
@@ -266,11 +270,11 @@ function renderChat() {
 function tickClock() {
   const g = T?.game;
   const c = $('#clock');
-  if (!g || !g.until || g.phase === 'over') { c.hidden = true; return; }
+  if (!g || !g.until || g.phase === 'over' || g.phase === 'pgDice' || g.phase === 'pgEnd') { c.hidden = true; return; }
   const left = Math.max(0, Math.ceil((g.until - now()) / 1000));
   c.hidden = false;
   c.textContent = String(left);
-  c.classList.toggle('hurry', left <= 5 && ['write', 'vote', 'finalVote', 'pick', 'clue', 'oddVote', 'steal', 'poll', 'draw', 'title', 'titlePick', 'act'].includes(g.phase));
+  c.classList.toggle('hurry', left <= 5 && ['write', 'vote', 'finalVote', 'pick', 'clue', 'oddVote', 'steal', 'poll', 'draw', 'title', 'titlePick', 'act', 'pgRoll'].includes(g.phase));
 }
 
 function render() {
@@ -278,7 +282,7 @@ function render() {
   const g = T.game;
   $('#tName').textContent = T.settings.name || 'Show table';
   const lvl: Level = g ? g.level : T.kidsLock ? 'kids' : T.settings.level;
-  $('#tSub').textContent = [modeName(T.settings.mode), `${LEVEL_LABEL[lvl]} prompts`, g ? (g.ladder ? 'Ranked' : 'Casual') : T.settings.ranked ? 'Ranked' : 'Casual', g && g.phase !== 'over' ? g.segment.label : ''].filter(Boolean).join(' · ');
+  $('#tSub').textContent = [modeName(T.settings.mode), hasPrompts(T.settings.mode) ? `${LEVEL_LABEL[lvl]} prompts` : '', g ? (g.ladder ? 'Ranked' : 'Casual') : T.settings.ranked ? 'Ranked' : 'Casual', g && g.phase !== 'over' ? (g.mode === 'piggy' ? g.segment.label.split(' · ')[1] : g.segment.label) : ''].filter(Boolean).join(' · ');
   if (T.youAudience) bridge.setTable(null);
   else bridge.setTable({ id: T.roomId, name: T.settings.name, status: T.status === 'waiting' ? 'waiting' : T.status === 'over' ? 'over' : 'playing', host: !!T.host, openSeats: T.status === 'waiting' ? Math.max(0, MAX_SEATS - T.seats.length) : 0 });
   document.body.classList.toggle('audience', T.youAudience);
@@ -288,19 +292,29 @@ function render() {
   renderAv();
   tickClock();
 
+  const pig = isPiggyPhase(g);
+  turnAlerts.report(pig && g.phase === 'pgRoll' && T.status === 'playing' ? { key: `${g.si}:${g.piggy!.rollN}:${g.piggy!.roller}`, isMe: g.piggy!.roller === g.you, name: g.players[g.piggy!.roller!].name } : null);
   const sk = JSON.stringify([T.status, T.seats.map(s => [s.id, s.host, s.connected, s.place]), T.settings, T.kidsLock, T.rankedNote, T.audience.length, stageData(g), !!ratings]);
-  if (sk !== stageKey) {
+  if (pig) {
+    stageKey = '';
+    $('#stage').dataset.phase = g.phase;
+    renderPiggy($('#stage'), g, { left: Math.max(0, g.until - now()), loud: bridge.isTv || place !== 'room' });
+  } else if (sk !== stageKey) {
     stageKey = sk;
     // A camera tile shown in the charades spotlight goes back to its column before the stage is replaced, so its video survives.
     $$('#stage .cam').forEach(t => $('#camsL').appendChild(t));
+    leavePiggy($('#stage'));
     $('#stage').innerHTML = !g ? waitingStage() : stage(g);
     $('#stage').dataset.phase = g?.phase ?? 'waiting';
     fitStage();
   }
   cams();
   const ck = JSON.stringify([T.status, T.you, T.host, T.youAudience, T.late, T.settings, T.seats.length, ctrlData(g), [...editing]]);
-  if (ck !== ctrlKey) { ctrlKey = ck; paintCtrl(!g ? waitingCtrl() : ctrl(g)); }
-  $('.centre').classList.toggle('input', !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fav], #ctrl [data-guessr], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad, #ctrl [data-buzz], #ctrl [data-cwtap], #ctrl [data-cwclue]'));
+  if (pig && g.you != null && !T.late) {
+    ctrlKey = '';
+    renderPiggyCtrl($('#ctrl'), g, { host: T.host, send: (type, data) => room?.send(type, data) });
+  } else if (ck !== ctrlKey) { ctrlKey = ck; paintCtrl(!g ? waitingCtrl() : ctrl(g)); }
+  $('.centre').classList.toggle('input', pig || !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fav], #ctrl [data-guessr], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad, #ctrl [data-buzz], #ctrl [data-cwtap], #ctrl [data-cwclue]'));
 }
 
 /** On a TV, make the stage as big as it can be without scrolling: nobody can scroll a TV, and it's read from the couch. */
@@ -356,7 +370,7 @@ function waitingStage(): string {
   return `<div class="wait">
     <div class="wtop"><span class="kicker">Waiting room</span><h1>${esc(t.settings.name || 'Show table')}</h1>
     <p>${esc(mi ? mi.blurb : 'The full show: two rounds of Quip Clash, two of Fake Out, then the Quip Clash finale.')}</p></div>
-    <div class="notes">${t.kidsLock ? '<span class="note kid">A kid is seated, so this show uses Kids prompts.</span>' : ''}${t.rankedNote ? `<span class="note">${esc(t.rankedNote)}</span>` : t.settings.ranked ? `<span class="note good">Ranked: ${esc(MODE_INFO[t.settings.mode].ladder === 'night' ? 'Full show' : modeName(t.settings.mode))} ladder</span>` : ''}</div>
+    <div class="notes">${t.kidsLock && hasPrompts(t.settings.mode) ? '<span class="note kid">A kid is seated, so this show uses Kids prompts.</span>' : ''}${t.rankedNote ? `<span class="note">${esc(t.rankedNote)}</span>` : t.settings.ranked ? `<span class="note good">Ranked: ${esc(MODE_INFO[t.settings.mode].ladder === 'night' ? 'Full show' : modeName(t.settings.mode))} ladder</span>` : ''}</div>
     <div class="wseats">${seats}${invited}${empties}</div>
     ${t.audience.length ? `<p class="muted small">Watching: ${t.audience.map(a => esc(a.name)).join(', ')}</p>` : ''}
   </div>`;
@@ -382,7 +396,7 @@ function waitingCtrl(): string {
   return `<div class="hostctl">
     <div class="hgrid">
       <div class="fl wide">Show${seg('mode', MODES.map(m => [m, modeName(m)] as [string, string]), s.mode).replace('class="seg"', 'class="seg wrap"')}</div>
-      <div class="fl">Prompts${seg('level', levels, s.level)}</div>
+      ${hasPrompts(s.mode) ? `<div class="fl">Prompts${seg('level', levels, s.level)}</div>` : `<div class="fl">Rounds${seg('rounds', PIGGY_ROUNDS.map(n => [String(n), String(n)] as [string, string]), String(s.rounds))}</div>`}
       ${rankable(s.mode) ? `<div class="fl">Play${seg('ranked', [['1', 'Ranked'], ['0', 'Casual']], s.ranked ? '1' : '0')}</div>` : ''}
       <div class="fl">Who can join${seg('open', [['1', 'Friends'], ['0', 'Invite only']], s.open ? '1' : '0')}</div>
       <div class="fl">Timers${seg('timers', [['normal', 'Normal'], ['relaxed', 'Relaxed']], s.timers)}</div>
@@ -413,7 +427,7 @@ function stage(g: View): string {
       const how = seg.game === 'quip'
         ? seg.final ? 'Everyone answers the same prompt. Then pick your three favorites.' : isBig(g.players.length) ? 'Answer one prompt. You share it with two or three other people, and everyone else votes for the funniest.' : 'Answer two prompts. Each one goes head to head with someone else’s answer, and the table votes.'
         : seg.game === 'fake' ? 'Here comes a true fact with a blank. Write a fake answer to fool everyone, then find the truth.' : introHow(seg.game, g.players.length);
-      return `<div class="intro"><span class="kicker">${esc(seg.label)}</span><h1>${esc(info.name)}</h1><p>${how}</p>${seg.mult > 1 ? `<span class="mult">Points ×${seg.mult}</span>` : ''}</div>`;
+      return `<div class="intro">${seg.game === 'piggy' ? pigArt('introart') : `<span class="kicker">${esc(seg.label)}</span>`}<h1>${esc(info.name)}</h1><p>${how}</p>${seg.mult > 1 ? `<span class="mult">Points ×${seg.mult}</span>` : ''}</div>`;
     }
     case 'write': {
       const prompt = g.fake ? `<div class="fact">${blankify(g.fake.fact)}</div>` : g.final ? `<div class="prompt big">${esc(g.final.prompt)}</div>` : '<h2>Everyone’s writing</h2>';
@@ -488,10 +502,11 @@ function results(g: View): string {
   const stats = g.stats ?? [];
   const best = stats.map((s, i) => ({ s, i })).filter(x => x.s.best && x.s.bestVotes > 0).sort((a, b) => b.s.bestVotes - a.s.bestVotes)[0];
   const awards: string[] = [];
-  const top = (k: 'fooled' | 'sweeps' | 'truths' | 'caught' | 'escapes' | 'exact' | 'got' | 'artFound', label: string) => {
+  const top = (k: 'bestBank' | 'fed' | 'busts' | 'sevens' | 'fooled' | 'sweeps' | 'truths' | 'caught' | 'escapes' | 'exact' | 'got' | 'artFound', label: string) => {
     const w = stats.map((s, i) => ({ v: s[k], i })).sort((a, b) => b.v - a.v)[0];
-    if (w && w.v > 0) awards.push(`<div class="award"><span>${label}</span>${who(g, w.i)}<b>${w.v}</b></div>`);
+    if (w && w.v > 0) awards.push(`<div class="award"><span>${label}</span>${who(g, w.i)}<b>${fmt(w.v)}</b></div>`);
   };
+  top('bestBank', 'Biggest bank'); top('fed', 'Fed the pig most'); top('busts', 'Caught by a 7 most'); top('sevens', 'Rolled the bad 7s');
   top('fooled', 'Most people fooled'); top('sweeps', 'Most sweeps'); top('truths', 'Truths found');
   top('caught', 'Odd ones caught'); top('escapes', 'Great escapes'); top('exact', 'Exact guesses'); top('got', 'Charades guessed'); top('artFound', 'Drawings decoded');
   return `<div class="results">
@@ -515,7 +530,7 @@ function ctrl(g: View): string {
   if (extra != null) return g.phase === 'draw' && g.doodle?.prompt ? extra + skip : extra;
   switch (g.phase) {
     case 'intro':
-      return wrap(`<div class="cmsg"><b>Get ready…</b><span>${audience ? 'You can vote from the audience.' : g.segment.game === 'doodle' ? 'Your drawing pad shows up here.' : g.segment.game === 'charades' ? (isBig(g.players.length) ? 'If you’re up, stand where the room can see you.' : 'Step back from your camera so the table can see you act.') : 'Your writing pad shows up here.'}</span></div>`);
+      return wrap(`<div class="cmsg"><b>Get ready…</b><span>${audience ? 'You can vote from the audience.' : g.segment.game === 'doodle' ? 'Your drawing pad shows up here.' : g.segment.game === 'charades' ? (isBig(g.players.length) ? 'If you’re up, stand where the room can see you.' : 'Step back from your camera so the table can see you act.') : g.segment.game === 'piggy' ? 'Your Bank button shows up here.' : 'Your writing pad shows up here.'}</span></div>`);
     case 'write': {
       const w = g.write;
       if (!w) return wrap(`<div class="cmsg"><b>The players are writing.</b><span>You'll vote in a moment.</span></div>`);

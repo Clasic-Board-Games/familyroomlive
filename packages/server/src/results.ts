@@ -39,6 +39,7 @@ export function buildResult(o: { matchId: string; game: string; tableName: strin
         stats: {
           points: s.scores[seat], votesWon: st.votesWon, sweeps: st.sweeps, picksWon: st.picksWon, fooled: st.fooled, truths: st.truths,
           caught: st.caught, escapes: st.escapes, steals: st.steals, exact: st.exact, got: st.got, acted: st.acted, artFound: st.artFound, right: st.right, firsts: st.firsts, found: st.found, teamWins: st.teamWins,
+          banks: st.banks, bestBank: st.bestBank, fed: st.fed, busts: st.busts, sevens: st.sevens,
           won: places.get(seat) === 1 ? 1 : 0,
         },
       };

@@ -187,6 +187,35 @@ describe('Living Room Live server', () => {
     for (const r of [host, two, three]) await r.leave();
   }, 30000);
 
+  it('20 people play a ranked Piggy Panic: everyone sees the same pot, and the pig stats reach the launcher', async () => {
+    const host = await client('Pig 1').create('show', { settings: { mode: 'piggy', ranked: true } });
+    const rooms: Room[] = [host];
+    for (let i = 2; i <= 20; i++) rooms.push(await client(`Pig ${i}`).joinById(host.roomId));
+    const pots = new Map<string, Set<number>>();
+    rooms.forEach((r, i) => {
+      ignore(r, 'chat', 'chatHistory', 'notice', 'pong', 'ratings');
+      r.onMessage('view', (v: TableView) => {
+        const g = v.game, p = g?.piggy; if (!g || !p || v.you == null) return;
+        const k = `${g.si}:${p.rollN}`;
+        if (!p.end) pots.set(k, (pots.get(k) ?? new Set()).add(p.pot));
+        if (p.st[v.you] !== 'in') return;
+        if (p.pot > 40 + i * 10 && g.phase !== 'pgDice' && !p.end) r.send('act', { t: 'pgBank' });
+        else if (g.phase === 'pgRoll' && p.roller === v.you) r.send('act', { t: 'pgRoll' });
+      });
+    });
+    await next<TableView>(host, 'view', x => x.seats.length === 20);
+    host.send('start');
+    const over = await next<TableView>(host, 'view', x => x.status === 'over', 80000);
+    expect(over.game?.standings?.length).toBe(20);
+    expect([...pots.values()].every(x => x.size === 1)).toBe(true);
+    await new Promise(r => setTimeout(r, 500));
+    const sent = await fs.readdir(path.join(dir, 'sent'));
+    const result = JSON.parse(await fs.readFile(path.join(dir, 'sent', sent.find(f => f.startsWith(host.roomId))!), 'utf8')).result;
+    expect([result.ranked, result.ladder, result.rounds]).toEqual([true, 'piggy-panic', 10]);
+    expect(result.seats.every((s: any) => s.stats.banks + s.stats.busts === 10)).toBe(true);
+    for (const r of rooms) await r.leave();
+  }, 100000);
+
   it('seats 20 people, puts the 21st in the audience, and plays a doodle show with a gallery to the end', async () => {
     const host = await client('P 1').create('show', { settings: { mode: 'doodle', ranked: false } });
     const rooms: Room[] = [host];

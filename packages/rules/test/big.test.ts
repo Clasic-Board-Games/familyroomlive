@@ -34,6 +34,8 @@ function play(s: GameState, seat: number, now: number) {
   if (v.phase === 'act' && v.charades!.actor !== seat) act(s, seat, { t: 'guess', text: s.charades!.word.word }, now);
   if (v.phase === 'cwClue' && v.codeword!.givers[v.codeword!.turn] === seat) act(s, seat, { t: 'cwClue', text: 'Zzzq', n: 3 }, now);
   if (v.phase === 'cwGuess' && s.codeword!.taps[seat] == null) act(s, seat, { t: 'cwTap', card: s.codeword!.grid.findIndex(c => !c.up) }, now);
+  if (v.phase === 'pgRoll' && v.piggy!.roller === seat) act(s, seat, { t: 'pgRoll' }, now);
+  if (v.phase === 'pgBank' && v.piggy!.pot > 60 + seat * 12) act(s, seat, { t: 'pgBank' }, now);
   if (v.phase === 'buzz') act(s, seat, { t: 'buzz', choice: other % 4 }, now);
 }
 
@@ -52,7 +54,7 @@ describe('big groups', () => {
     for (let i = 0; i < 3000 && s.phase.k !== 'over'; i++) { now = Math.max(now, s.phase.until) + 1; tick(s, now); viewFor(s, 0); viewFor(s, null, 'aud'); viewFor(s, null); }
     expect(s.phase.k).toBe('over');
     expect(standings(s).length).toBe(n);
-    const cap = mode === 'codeword' ? 26 : 15; // Codeword Crew: 16 turns at most, and a crew that never says a word uses every second
+    const cap = mode === 'codeword' ? 26 : mode === 'piggy' ? 20 : 15; // Codeword Crew: 16 turns at most, and a crew that never says a word uses every second. Piggy Panic: ten pigs, each rolled until a 7
     expect((now - 1000) / 60000).toBeLessThan(cap);
   });
 
