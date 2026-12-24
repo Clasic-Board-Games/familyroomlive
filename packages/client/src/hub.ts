@@ -3,10 +3,11 @@ import { DEFAULT_SETTINGS, GAME_INFO, LEVEL_LABEL, MODE_INFO, MODES, PIGGY_ROUND
 import type { Me } from './auth.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
-import { familyBoard, isKid, myStats, rankName } from './launcher.js';
+import { familyBoard, isKid, myStats } from './launcher.js';
 import { authed } from './net.js';
 import { $, $$, esc, fmt, modal, toast } from './ui.js';
 import { goTable } from './main.js';
+import { rankTag } from './rank-badge.js';
 
 interface Listing { roomId: string; clients: number; maxClients: number; metadata?: TableMeta }
 
@@ -123,15 +124,15 @@ async function loadRatings() {
   const rows = [{ key: 'night', name: 'Full show' }, ...TILES.filter(t => t.ladder).map(t => ({ key: t.ladder!, name: t.name }))];
   $('#myRatings').innerHTML = rows.map(r => {
     const s = stats?.ladders?.[r.key];
-    return `<div class="rrow"><span>${r.name}</span>${s ? `<b>${fmt(s.rating)}</b><em>${rankName(s.rating)} · ${s.games} shows</em>` : '<em>Not rated yet</em>'}</div>`;
+    return `<div class="rrow"><span>${r.name}</span>${s ? `<b>${fmt(s.rating)}</b><em>${s.games} shows</em>` : '<em>Not rated yet</em>'}</div>`;
   }).join('') + `<p class="muted small">Ranked tables need ${RANKED_MIN_HUMANS} or more people. Bots never count.</p>`;
   for (const r of rows.slice(1)) {
     const s = stats?.ladders?.[r.key];
     const el = $(`[data-rate="${r.key}"]`);
-    if (el) el.textContent = s ? `${fmt(s.rating)} · ${rankName(s.rating)}` : 'Unrated';
+    if (el) el.textContent = s ? fmt(s.rating) : 'Unrated';
   }
   $('#leaders').innerHTML = board?.length
-    ? board.slice(0, 6).map((p, i) => `<div class="lrow${p.playerId === me?.id ? ' me' : ''}"><span class="n">${i + 1}</span>${bridge.avatarImg(p.playerId, p.displayName, 24)}<span class="nm">${esc(p.displayName)}</span><b>${fmt(p.rating)}</b></div>`).join('')
+    ? board.slice(0, 6).map((p, i) => `<div class="lrow${p.playerId === me?.id ? ' me' : ''}"><span class="n">${i + 1}</span>${bridge.avatarImg(p.playerId, p.displayName, 24)}<span class="nm">${rankTag(p.playerId)}${esc(p.displayName)}</span><b>${fmt(p.rating)}</b></div>`).join('')
     : '<p class="muted small">Play a ranked full show to get on the board.</p>';
 }
 

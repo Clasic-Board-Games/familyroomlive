@@ -27,12 +27,3 @@ export async function loadLauncher(): Promise<unknown> {
 export const myStats = () => get<Stats>(`/v1/me/stats?game=${GAME_ID}`);
 export const familyBoard = (ladder: string) => get<BoardRow[]>(`/v1/leaderboards/${GAME_ID}/${ladder}?scope=family`);
 
-/** Rank names shown next to a rating. */
-export function rankName(r: number) {
-  if (r >= 2000) return 'Headliner';
-  if (r >= 1700) return 'Showstopper';
-  if (r >= 1500) return 'Crowd Pleaser';
-  if (r >= 1300) return 'Regular';
-  if (r >= 1100) return 'Open Mic';
-  return 'Rookie';
-}
