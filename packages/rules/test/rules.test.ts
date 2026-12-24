@@ -177,8 +177,10 @@ describe('Odd One Out', () => {
     runTo(s, 'clue', t);
     const o = s.odd!;
     const w = oddWords(o);
+    expect(o.odds.length).toBe(1);
+    const odd = o.odds[0];
     // a clue that gives the word away is refused; one word only
-    const mine = (seat: number) => (seat === o.odd ? w.odd : w.main);
+    const mine = (seat: number) => (seat === odd ? w.odd : w.main);
     expect(act(s, 0, { t: 'clue', text: mine(0) }).ok).toBe(false);
     expect(act(s, 0, { t: 'clue', text: 'two words' }).ok).toBe(false);
     for (let i = 0; i < 5; i++) expect(act(s, i, { t: 'clue', text: `hint${i}` }).ok).toBe(true);
@@ -189,18 +191,18 @@ describe('Odd One Out', () => {
     for (let i = 0; i < 5; i++) act(s, i, { t: 'clue', text: `more${i}` });
     t.now += 1; tick(s, t.now);
     expect(s.phase.k).toBe('oddVote');
-    expect(act(s, o.odd, { t: 'accuse', seat: o.odd }).ok).toBe(false);
-    for (let i = 0; i < 5; i++) act(s, i, { t: 'accuse', seat: i === o.odd ? (o.odd + 1) % 5 : o.odd });
+    expect(act(s, odd, { t: 'accuse', seat: odd }).ok).toBe(false);
+    for (let i = 0; i < 5; i++) act(s, i, { t: 'accuse', seat: i === odd ? (odd + 1) % 5 : odd });
     t.now += 1; tick(s, t.now);
     expect(s.phase.k).toBe('steal');
-    expect(viewFor(s, o.odd).odd!.amOdd).toBe(true);
-    expect(viewFor(s, (o.odd + 1) % 5).odd!.reveal!.main).toBe('');
-    act(s, o.odd, { t: 'steal', text: w.main.toLowerCase() });
+    expect(viewFor(s, odd).odd!.amOdd).toBe(true);
+    expect(viewFor(s, (odd + 1) % 5).odd!.reveal!.main).toBe('');
+    act(s, odd, { t: 'steal', text: w.main.toLowerCase() });
     t.now += 1; tick(s, t.now);
     expect(s.phase.k).toBe('oddReveal');
-    expect(o.caught).toBe(true); expect(o.stole).toBe(true);
-    expect(s.scores[o.odd]).toBe(600);
-    expect(s.scores[(o.odd + 1) % 5]).toBe(400);
+    expect(o.caught).toEqual([odd]); expect(o.stole).toEqual([odd]);
+    expect(s.scores[odd]).toBe(600);
+    expect(s.scores[(odd + 1) % 5]).toBe(400);
   });
 });
 

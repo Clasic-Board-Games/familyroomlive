@@ -47,7 +47,7 @@ function autoplay(room: Room, tag: string) {
     if (g.phase === 'write' && g.write?.kind === 'fake' && !g.write.lie) room.send('act', { t: 'lie', text: `${tag} fake` });
     if (g.phase === 'vote' && g.matchup?.canVote && g.matchup.vote == null) room.send('act', { t: 'vote', side: 0 });
     if (g.phase === 'finalVote' && g.final && !g.final.picks.length) { const k = g.final.answers.find(a => !a.mine)?.key; if (k != null) room.send('act', { t: 'picks', keys: [k] }); }
-    if (g.phase === 'pick' && g.fake && g.fake.pick == null) { const i = g.fake.options.findIndex(o => !o.mine); room.send('act', { t: 'pick', option: i }); }
+    if (g.phase === 'pick' && g.fake && g.fake.pick == null) { room.send('act', { t: 'pick', option: g.fake.options.find(o => !o.mine)!.key }); }
   });
   ignore(room, 'chat', 'chatHistory', 'notice', 'pong', 'ratings');
   return () => last;
@@ -124,4 +124,93 @@ describe('Living Room Live server', () => {
     expect(n.error).toBe(true);
     await host.leave(); await guest.leave();
   });
+
+  it('someone who arrives mid-show only watches, then sits down for the next one; a TV never counts as anyone', async () => {
+    const host = await client('Host Hal').create('show', { settings: { mode: 'poll', ranked: false } });
+    const two = await client('Bea').joinById(host.roomId);
+    const three = await client('Cy').joinById(host.roomId);
+    [host, two, three].forEach((r, i) => autoplay(r, `m${i}`));
+    const tv = await client('TV den').joinById(host.roomId, { watch: true });
+    ignore(tv, 'chat', 'chatHistory', 'notice', 'ratings', 'gallery');
+    let v = await next<TableView>(tv, 'view');
+    expect(v.audience).toEqual([]);
+    expect(v.seats.length).toBe(3);
+    host.send('start');
+    await next<TableView>(host, 'view', x => x.status === 'playing');
+    const late = await client('Late Lou').joinById(host.roomId);
+    ignore(late, 'chat', 'chatHistory', 'notice', 'ratings', 'gallery', 'error');
+    v = await next<TableView>(late, 'view');
+    expect([v.you, v.youAudience, v.late]).toEqual([null, true, true]);
+    late.send('sit');
+    v = await next<TableView>(late, 'view', x => x.status === 'over', 60000);
+    expect(v.seats.map(s => s.name)).not.toContain('Late Lou');
+    host.send('rematch');
+    v = await next<TableView>(late, 'view', x => x.status === 'waiting');
+    expect(v.you).toBe(3);
+    expect(v.late).toBe(false);
+    for (const r of [host, two, three, tv, late]) await r.leave();
+  }, 90000);
+
+  it('each player says if they are in the room or remote, and can change it', async () => {
+    const host = await client('Room Rae').create('show', { settings: { mode: 'poll', ranked: false } });
+    const far = await client('Far Fay').joinById(host.roomId);
+    [host, far].forEach(r => ignore(r, 'chat', 'chatHistory', 'notice', 'ratings', 'gallery', 'pong', 'error'));
+    let v = await next<TableView>(host, 'view', x => x.seats.length === 2);
+    expect([v.seats.map(s => s.place), v.tv]).toEqual([[null, null], false]);
+    host.send('place', { place: 'room' });
+    far.send('place', { place: 'remote' });
+    far.send('place', { place: 'the moon' });
+    v = await next<TableView>(host, 'view', x => x.seats.every(s => s.place));
+    expect(v.seats.map(s => s.place)).toEqual(['room', 'remote']);
+    const tv = await client('TV den').joinById(host.roomId, { watch: true });
+    ignore(tv, 'chat', 'chatHistory', 'notice', 'ratings', 'gallery');
+    far.send('place', { place: 'room' });
+    v = await next<TableView>(host, 'view', x => x.tv && x.seats[1].place === 'room');
+    expect(v.audience).toEqual([]);
+    for (const r of [host, far, tv]) await r.leave();
+  }, 30000);
+
+  it('the host can skip all the way to the end, and the show still finishes', async () => {
+    const host = await client('Skip Sam').create('show', { settings: { mode: 'poll', ranked: false } });
+    const two = await client('Skip Bea').joinById(host.roomId);
+    const three = await client('Skip Cy').joinById(host.roomId);
+    [host, two, three].forEach(r => ignore(r, 'chat', 'chatHistory', 'notice', 'ratings', 'gallery', 'pong'));
+    [host, two, three].forEach(r => r.onMessage('view', (v: TableView) => {
+      if (v.game?.phase === 'poll') r.send('act', { t: 'poll', yes: true, guess: 2 });
+      else if (v.status === 'playing' && r === host) host.send('skip');
+    }));
+    host.send('start');
+    const over = await next<TableView>(two, 'view', x => x.game?.phase === 'over', 20000);
+    expect(over.status).toBe('over');
+    host.send('rematch');
+    await next<TableView>(two, 'view', x => x.status === 'waiting');
+    for (const r of [host, two, three]) await r.leave();
+  }, 30000);
+
+  it('seats 20 people, puts the 21st in the audience, and plays a doodle show with a gallery to the end', async () => {
+    const host = await client('P 1').create('show', { settings: { mode: 'doodle', ranked: false } });
+    const rooms: Room[] = [host];
+    for (let i = 2; i <= 21; i++) rooms.push(await client(`P ${i}`).joinById(host.roomId));
+    let art = 0;
+    rooms.forEach((r, i) => {
+      ignore(r, 'chat', 'chatHistory', 'notice', 'pong', 'ratings');
+      r.onMessage('gallery', (g: any) => { if (Object.keys(g.drawings).length === 14) art++; });
+      if (i) r.onMessage('view', (v: TableView) => {
+        const d = v.game?.doodle; if (!d || v.you == null) return;
+        if (v.game!.phase === 'draw' && !d.drawn) r.send('act', { t: 'draw', strokes: [{ c: 0, w: 2, p: [0, 0, 9, 9] }] });
+        if (v.game!.phase === 'title' && !d.myFake && d.artist !== v.you) r.send('act', { t: 'title', text: `fake ${i}` });
+        if (v.game!.phase === 'titlePick' && d.pick == null && d.artist !== v.you) r.send('act', { t: 'titlePick', option: d.options.find(o => !o.mine)!.key });
+        if (v.game!.phase === 'gallery' && !d.gallery!.favs.length) r.send('act', { t: 'favs', seats: [d.gallery!.seats.find(x => x !== v.you)!] });
+      });
+    });
+    host.onMessage('view', (v: TableView) => { if (v.game?.phase === 'draw' && !v.game.doodle!.drawn) host.send('act', { t: 'draw', strokes: [{ c: 0, w: 2, p: [0, 0, 9, 9] }] }); });
+    const v = await next<TableView>(host, 'view', x => x.audience.length === 1);
+    expect(v.seats.length).toBe(20);
+    expect(v.audience[0].name).toBe('P 21');
+    host.send('start');
+    const over = await next<TableView>(host, 'view', x => x.status === 'over', 60000);
+    expect(over.game?.standings?.length).toBe(20);
+    expect(art).toBe(21);
+    for (const r of rooms) await r.leave();
+  }, 90000);
 });

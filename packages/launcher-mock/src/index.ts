@@ -1,5 +1,5 @@
 // Stand-in for the Game Launcher while developing Living Room Live. Implements the launcher side of
-// docs/launcher-sync.md: player tokens (with role "kid" for names containing "kid"), settings, a simple
+// docs/launcher-sync.md: player tokens (with role "kid" for names containing "kid" and "tv" for names starting with "TV"), settings, a simple
 // rating for ranked results, leaderboards and reports. Data lives in ./data/launcher.json. Never run this
 // in production: the real launcher rates with OpenSkill and has real accounts.
 import cors from 'cors';
@@ -19,14 +19,14 @@ const LADDERS = ['quip-clash', 'fake-out', 'night'];
 const FILE = path.resolve(process.env.DATA_FILE ?? './data/launcher.json');
 
 interface Ladder { rating: number; games: number; wins: number; losses: number }
-interface PlayerRec { id: string; name: string; fam: string; role: 'adult' | 'kid'; shared: Record<string, unknown>; game: Record<string, unknown>; ladders: Record<string, Ladder> }
+interface PlayerRec { id: string; name: string; fam: string; role: 'adult' | 'kid' | 'tv'; shared: Record<string, unknown>; game: Record<string, unknown>; ladders: Record<string, Ladder> }
 interface Db { players: Record<string, PlayerRec>; reports: unknown[]; matches: Record<string, unknown> }
 const db: Db = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : { players: {}, reports: [], matches: {} };
 db.matches ??= {};
 const save = () => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(db, null, 1)); };
 
 const player = (id: string, name = 'Player'): PlayerRec => {
-  const p = (db.players[id] ??= { id, name, fam: 'dev', role: /kid/i.test(name) ? 'kid' : 'adult', shared: { speakerVolume: 80, joinCamera: true }, game: {}, ladders: {} });
+  const p = (db.players[id] ??= { id, name, fam: 'dev', role: /^tv\b/i.test(name) ? 'tv' : /kid/i.test(name) ? 'kid' : 'adult', shared: { speakerVolume: 80, joinCamera: true }, game: {}, ladders: {} });
   p.ladders ??= {};
   return p;
 };

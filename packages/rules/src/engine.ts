@@ -13,15 +13,19 @@ export type Mode = GameKey | 'show';
 export const MODES: Mode[] = ['quip', 'fake', 'doodle', 'charades', 'odd', 'poll', 'codeword', 'buzz', 'show'];
 export type Timers = 'normal' | 'relaxed';
 
+export const MAX_SEATS = 20;
+/** Tables bigger than this play the shorter big-group rounds (see "Big groups" in the README). */
+export const BIG_OVER = 8;
+export const isBig = (people: number) => people > BIG_OVER;
 export const GAME_INFO: Record<GameKey, { name: string; ladder: string | null; min: number; max: number; blurb: string }> = {
-  quip: { name: 'Quip Clash', ladder: 'quip-clash', min: 3, max: 8, blurb: 'Two players answer the same prompt. Everyone else votes for the funnier one.' },
-  fake: { name: 'Fake Out', ladder: 'fake-out', min: 2, max: 8, blurb: 'Write a believable fake answer to a strange true fact, then find the truth.' },
-  doodle: { name: 'Doodle Dupe', ladder: 'doodle-dupe', min: 3, max: 8, blurb: 'Draw a secret prompt. Everyone writes a fake title for it, then hunts for the real one.' },
-  charades: { name: 'Camera Charades', ladder: null, min: 3, max: 8, blurb: 'Act out a word on your camera. Faster correct guesses score more. Always casual.' },
-  odd: { name: 'Odd One Out', ladder: 'odd-one-out', min: 4, max: 8, blurb: 'Everyone shares a secret word but one. Give one-word clues and catch the odd one out.' },
-  poll: { name: 'Family Poll', ladder: 'family-poll', min: 3, max: 8, blurb: 'Answer a yes-or-no question in secret, then guess how many said yes.' },
-  codeword: { name: 'Codeword Crew', ladder: null, min: 4, max: 8, blurb: 'Two teams, 25 words. Your clue-giver hints with one word; find your team’s words and dodge the trap. Always casual.' },
-  buzz: { name: 'Buzz Off!', ladder: null, min: 1, max: 8, blurb: 'Trivia on the big screen, your phone is the buzzer. Fastest right answer scores most. Always casual.' },
+  quip: { name: 'Quip Clash', ladder: 'quip-clash', min: 3, max: MAX_SEATS, blurb: 'Two players answer the same prompt. Everyone else votes for the funnier one.' },
+  fake: { name: 'Fake Out', ladder: 'fake-out', min: 2, max: MAX_SEATS, blurb: 'Write a believable fake answer to a strange true fact, then find the truth.' },
+  doodle: { name: 'Doodle Dupe', ladder: 'doodle-dupe', min: 3, max: MAX_SEATS, blurb: 'Draw a secret prompt. Everyone writes a fake title for it, then hunts for the real one.' },
+  charades: { name: 'Camera Charades', ladder: null, min: 3, max: MAX_SEATS, blurb: 'Act out a word on your camera. Faster correct guesses score more. Always casual.' },
+  odd: { name: 'Odd One Out', ladder: 'odd-one-out', min: 4, max: MAX_SEATS, blurb: 'Everyone shares a secret word but one. Give one-word clues and catch the odd one out.' },
+  poll: { name: 'Family Poll', ladder: 'family-poll', min: 3, max: MAX_SEATS, blurb: 'Answer a yes-or-no question in secret, then guess how many said yes.' },
+  codeword: { name: 'Codeword Crew', ladder: null, min: 4, max: MAX_SEATS, blurb: 'Two teams, 25 words. Your clue-giver hints with one word; find your team’s words and dodge the trap. Always casual.' },
+  buzz: { name: 'Buzz Off!', ladder: null, min: 1, max: MAX_SEATS, blurb: 'Trivia on the big screen, your phone is the buzzer. Fastest right answer scores most. Always casual.' },
 };
 export const MODE_INFO: Record<Mode, { name: string; ladder: string | null; min: number }> = {
   quip: { name: 'Quip Clash', ladder: 'quip-clash', min: 3 },
@@ -36,7 +40,6 @@ export const MODE_INFO: Record<Mode, { name: string; ladder: string | null; min:
 };
 /** Ranked tables need this many people (not bots), so one vote can't decide a result. */
 export const RANKED_MIN_HUMANS = 4;
-export const MAX_SEATS = 8;
 export const ANSWER_MAX = 60;
 export const LIE_MAX = 40;
 export const CLUE_MAX = 24;
@@ -61,7 +64,8 @@ export function sanitizeSettings(s: Partial<TableSettings> | undefined): TableSe
 }
 
 export interface Player { id: string; name: string; bot: boolean; kid: boolean; color: string }
-export const COLORS = ['#2DD4BF', '#F472B6', '#FFB238', '#60A5FA', '#A78BFA', '#FB923C', '#4ADE80', '#F87171'];
+export const COLORS = ['#2DD4BF', '#F472B6', '#FFB238', '#60A5FA', '#A78BFA', '#FB923C', '#4ADE80', '#F87171',
+  '#FACC15', '#22D3EE', '#C084FC', '#A3E635', '#FB7185', '#818CF8', '#34D399', '#E879F9', '#D6A15E', '#94A3B8', '#38BDF8', '#F59E7A'];
 
 export interface Segment { game: GameKey; round: number; final: boolean; mult: number; label: string }
 
@@ -96,23 +100,30 @@ export interface Stat {
 const newStat = (): Stat => ({ points: 0, votesWon: 0, sweeps: 0, fooled: 0, truths: 0, picksWon: 0, timedOut: 0, best: '', bestVotes: -1, caught: 0, escapes: 0, steals: 0, exact: 0, got: 0, acted: 0, artFound: 0, right: 0, firsts: 0, found: 0, teamWins: 0 });
 
 export interface Matchup {
-  prompt: QuipPrompt; seats: [number, number]; ans: [string, string]; auto: [boolean, boolean];
-  votes: (0 | 1 | null)[]; aud: Record<string, 0 | 1>; points: [number, number]; sweep: 0 | 1 | null;
+  /** Two answers in small groups, three or four in big ones. votes and sweep hold an index into seats. */
+  prompt: QuipPrompt; seats: number[]; ans: string[]; auto: boolean[];
+  votes: (number | null)[]; aud: Record<string, number>; points: number[]; sweep: number | null;
 }
 export interface FinalRound { prompt: QuipPrompt; ans: (string | null)[]; auto: boolean[]; order: number[]; picks: number[][]; aud: Record<string, number[]>; points: number[] }
 export interface FakeOption { text: string; truth: boolean; by: number[]; house: boolean }
 export interface OddRound {
-  pair: WordPair; flip: boolean; odd: number; clueN: number; clues: (string | null)[][]; votes: (number | null)[];
-  accused: number | null; caught: boolean; steal: string | null; stole: boolean; points: number[];
+  /** odds: the seats with the odd word (one, or up to three in big groups). Everyone votes for that many suspects. */
+  pair: WordPair; flip: boolean; odds: number[]; clueN: number; clues: (string | null)[][]; votes: number[][];
+  /** The seats voted out, which odd ones were caught, their guesses at the table's word, and who stole. */
+  accused: number[]; caught: number[]; steals: Record<number, string>; stole: number[]; points: number[];
 }
 export interface PollRound { q: PollQ; yes: (boolean | null)[]; guess: (number | null)[]; points: number[]; count: number; total: number }
 export interface DoodleState {
   prompts: (DoodlePrompt | null)[]; drawings: (Stroke[] | null)[]; order: number[]; idx: number;
   fakes: (string | null)[]; options: FakeOption[]; picks: (number | null)[]; aud: Record<string, number>; points: number[];
+  /** Big groups: the options each seat sees, and the drawings that go to the gallery vote. */
+  shown: number[][] | null; gallery: number[]; favs: number[][];
 }
 export interface CharadesState {
   order: number[]; idx: number; word: CharadeWord; skips: number; startedAt: number;
   got: { seat: number; ms: number; pts: number }[]; tries: string[][]; botAt: (number | null)[]; actorPts: number;
+  /** Big groups play in two crews; the acting crew shares a bonus. */
+  team: (0 | 1)[] | null; crewPts: number;
 }
 /** Codeword Crew: owner 0 and 1 are the teams, 2 is a bystander word, 3 is the trap. */
 export interface CodeCard { w: string; h: string; owner: 0 | 1 | 2 | 3; up: boolean; by: number | null }
@@ -120,9 +131,11 @@ export interface CodewordState {
   team: (0 | 1)[]; givers: [number, number]; grid: CodeCard[]; turn: 0 | 1; turns: number;
   clue: { text: string; n: number } | null; left: number; log: { team: 0 | 1; text: string; n: number; got: number }[];
   botAt: number; winner: 0 | 1 | null; reason: 'all' | 'trap' | 'time' | null;
+  /** Big groups: the word each guesser is voting for (-1 = end the turn). A word turns over once more than half agree. */
+  taps: (number | null)[];
 }
 export interface BuzzRound { q: BuzzQ; choices: string[]; right: number; picks: (number | null)[]; ms: (number | null)[]; startedAt: number; first: number | null; points: number[] }
-export interface FakeRound { fact: FakeFact; lies: (string | null)[]; auto: boolean[]; options: FakeOption[]; picks: (number | null)[]; aud: Record<string, number>; points: number[] }
+export interface FakeRound { fact: FakeFact; lies: (string | null)[]; auto: boolean[]; options: FakeOption[]; picks: (number | null)[]; aud: Record<string, number>; points: number[]; shown: number[][] | null }
 
 export type Phase =
   | { k: 'intro'; until: number }
@@ -143,6 +156,8 @@ export type Phase =
   | { k: 'title'; until: number }
   | { k: 'titlePick'; until: number }
   | { k: 'titleReveal'; until: number }
+  | { k: 'gallery'; until: number }
+  | { k: 'galleryReveal'; until: number }
   | { k: 'act'; until: number }
   | { k: 'actReveal'; until: number }
   | { k: 'cwClue'; until: number }
@@ -170,7 +185,7 @@ export interface GameState {
   used: string[];
   seen: string[];
   /** Quip prompts each seat answers this segment: [matchup index, side]. */
-  assign: [number, 0 | 1][][];
+  assign: [number, number][][];
   matchups: Matchup[];
   final: FinalRound | null;
   fake: FakeRound | null;
@@ -180,6 +195,8 @@ export interface GameState {
   charades: CharadesState | null;
   codeword: CodewordState | null;
   buzz: BuzzRound | null;
+  /** Who is connected, as of the last tick. */
+  here: boolean[];
   startedAt: number;
   endedAt: number | null;
 }
@@ -187,7 +204,7 @@ export interface GameState {
 export type Action =
   | { t: 'answer'; i: number; text: string }
   | { t: 'final'; text: string }
-  | { t: 'vote'; side: 0 | 1 }
+  | { t: 'vote'; side: number }
   | { t: 'picks'; keys: number[] }
   | { t: 'lie'; text: string }
   | { t: 'pick'; option: number }
@@ -199,7 +216,9 @@ export type Action =
   | { t: 'title'; text: string }
   | { t: 'titlePick'; option: number }
   | { t: 'guess'; text: string }
+  | { t: 'favs'; seats: number[] }
   | { t: 'skipWord' }
+  | { t: 'allGot' }
   | { t: 'cwClue'; text: string; n: number }
   | { t: 'cwTap'; card: number }
   | { t: 'cwPass' }
@@ -208,7 +227,11 @@ export type Action =
 const SEC = 1000;
 const TIME: Record<string, number> = { intro: 5, writeQuip: 80, writeFinal: 50, writeFake: 45, vote: 18, reveal: 7, finalVote: 30, finalReveal: 11, pick: 25, fakeReveal: 12, scores: 8,
   clue: 30, oddVote: 30, steal: 20, oddReveal: 10, poll: 25, pollReveal: 9, draw: 80, title: 40, titlePick: 25, titleReveal: 11, act: 60, actReveal: 7,
-  cwClue: 75, cwGuess: 90, cwEnd: 12, buzz: 20, buzzReveal: 8 };
+  cwClue: 75, cwGuess: 90, cwEnd: 12, buzz: 20, buzzReveal: 8, gallery: 30, galleryReveal: 10 };
+/** Big groups: one prompt each and more drawings to get through, so these run shorter. cwGuess is per word there. */
+const BIG_TIME: Record<string, number> = { writeQuip: 50, draw: 70, title: 30, titlePick: 20, titleReveal: 9, cwGuess: 40 };
+/** Big groups: drawings guessed one by one (the rest go to the gallery), actors per crew, and fakes on each phone. */
+export const BIG_DRAWINGS = 6, BIG_ACTORS = 3, BIG_FAKES = 5;
 
 /* ------------------------------------------------------------------ random (seeded, kept in state) */
 function rand(s: GameState): number {
@@ -239,13 +262,14 @@ export function createGame(settings: TableSettings, players: Player[], seed: num
     players: players.map((p, i) => ({ ...p, color: p.color || COLORS[i % COLORS.length] })),
     scores: players.map(() => 0), before: players.map(() => 0), stats: players.map(newStat),
     plan: planFor(settings.mode, humans(players)), si: 0, phase: { k: 'intro', until: 0 }, rng: seed | 0, seed: seed | 0, used: [], seen: [...seen],
-    assign: [], matchups: [], final: null, fake: null, odd: null, poll: null, doodle: null, charades: null, codeword: null, buzz: null, startedAt: now, endedAt: null,
+    assign: [], matchups: [], final: null, fake: null, odd: null, poll: null, doodle: null, charades: null, codeword: null, buzz: null, here: players.map(() => true), startedAt: now, endedAt: null,
   };
   enterSegment(s, now);
   return s;
 }
 
-const dur = (s: GameState, key: string) => TIME[key] * SEC * (s.settings.timers === 'relaxed' ? 1.6 : 1);
+const big = (s: GameState) => isBig(s.players.length);
+const dur = (s: GameState, key: string) => ((big(s) && BIG_TIME[key]) || TIME[key]) * SEC * (s.settings.timers === 'relaxed' ? 1.6 : 1);
 export const segment = (s: GameState) => s.plan[s.si];
 
 /** A line nobody at this table has seen yet. When a pack runs out, the lines from earlier games come back first. */
@@ -263,9 +287,11 @@ function fresh<T extends { id: string; level: Level }>(s: GameState, pack: T[]):
 const freshQuip = (s: GameState): QuipPrompt => fresh(s, QUIPS);
 const freshFact = (s: GameState): FakeFact => fresh(s, FACTS);
 const freshCharade = (s: GameState): CharadeWord => fresh(s, CHARADES);
+/** How many odd ones out a table this size has. */
+export const oddCount = (people: number) => (people >= 15 ? 3 : people >= 10 ? 2 : 1);
 /** Odd One Out words: what most of the table has, and what the odd one has. */
 export const oddWords = (o: OddRound) => (o.flip ? { main: o.pair.b, odd: o.pair.a } : { main: o.pair.a, odd: o.pair.b });
-const oddWordOf = (o: OddRound, seat: number) => (seat === o.odd ? oddWords(o).odd : oddWords(o).main);
+const oddWordOf = (o: OddRound, seat: number) => (o.odds.includes(seat) ? oddWords(o).odd : oddWords(o).main);
 
 /** A guess counts if it matches loosely, ignoring a plural "s" and one slip (two for long words). */
 export function guessMatches(guess: string, w: CharadeWord): boolean {
@@ -316,7 +342,8 @@ function enterSegment(s: GameState, now: number) {
     if (seg.round > 1) { startBuzz(s, now); botMoves(s); return; }
   } else if (seg.game === 'odd') {
     const pair = fresh(s, PAIRS);
-    s.odd = { pair, flip: rand(s) < 0.5, odd: Math.floor(rand(s) * n), clueN: 0, clues: s.players.map(() => [null, null]), votes: s.players.map(() => null), accused: null, caught: false, steal: null, stole: false, points: s.players.map(() => 0) };
+    const odds = shuffle(s, s.players.map((_, i) => i)).slice(0, oddCount(n)).sort((a, b) => a - b);
+    s.odd = { pair, flip: rand(s) < 0.5, odds, clueN: 0, clues: s.players.map(() => [null, null]), votes: s.players.map(() => []), accused: [], caught: [], steals: {}, stole: [], points: s.players.map(() => 0) };
   } else if (seg.game === 'poll') {
     const q = fresh(s, POLLS);
     s.poll = { q, yes: s.players.map(() => null), guess: s.players.map(() => null), points: s.players.map(() => 0), count: 0, total: 0 };
@@ -327,10 +354,27 @@ function enterSegment(s: GameState, now: number) {
       const pr = fresh(s, DOODLES);
       return pr;
     });
-    s.doodle = { prompts, drawings: s.players.map(() => null), order: [], idx: 0, fakes: s.players.map(() => null), options: [], picks: s.players.map(() => null), aud: {}, points: s.players.map(() => 0) };
+    s.doodle = { prompts, drawings: s.players.map(() => null), order: [], idx: 0, fakes: s.players.map(() => null), options: [], picks: s.players.map(() => null), aud: {}, points: s.players.map(() => 0), shown: null, gallery: [], favs: s.players.map(() => []) };
   } else if (seg.game === 'charades') {
-    const order = shuffle(s, s.players.map((p, i) => (p.bot ? -1 : i)).filter(i => i >= 0));
-    s.charades = { order, idx: 0, word: freshCharade(s), skips: 1, startedAt: 0, got: [], tries: s.players.map(() => []), botAt: s.players.map(() => null), actorPts: 0 };
+    let order = shuffle(s, s.players.map((p, i) => (p.bot ? -1 : i)).filter(i => i >= 0));
+    let team: (0 | 1)[] | null = null;
+    if (big(s)) {
+      // Two crews, dealt evenly, people first so bots spread out too. Three actors each, taking turns.
+      const all = [...order, ...s.players.map((p, i) => (p.bot ? i : -1)).filter(i => i >= 0)];
+      team = s.players.map(() => 0);
+      all.forEach((seat, k) => { team![seat] = (k % 2) as 0 | 1; });
+      order = order.slice(0, BIG_ACTORS * 2);
+    }
+    s.charades = { team, crewPts: 0, order, idx: 0, word: freshCharade(s), skips: 1, startedAt: 0, got: [], tries: s.players.map(() => []), botAt: s.players.map(() => null), actorPts: 0 };
+  } else if (seg.game === 'quip' && !seg.final && big(s)) {
+    // Big group: everyone answers one prompt, shared by three or four people, and the rest vote for the funniest.
+    const order = shuffle(s, s.players.map((_, i) => i));
+    const groups: number[][] = Array.from({ length: Math.ceil(n / 4) }, () => []);
+    order.forEach((seat, k) => groups[k % groups.length].push(seat));
+    groups.forEach((seats, i) => {
+      s.matchups.push({ prompt: freshQuip(s), seats, ans: seats.map(() => ''), auto: seats.map(() => false), votes: s.players.map(() => null), aud: {}, points: seats.map(() => 0), sweep: null });
+      seats.forEach((seat, side) => s.assign[seat].push([i, side]));
+    });
   } else if (seg.game === 'quip' && !seg.final) {
     // n prompts in a ring: prompt i goes to seats i and i+1, so everyone answers two and faces two people.
     const order = shuffle(s, s.players.map((_, i) => i));
@@ -343,7 +387,7 @@ function enterSegment(s: GameState, now: number) {
   } else if (seg.game === 'quip') {
     s.final = { prompt: freshQuip(s), ans: s.players.map(() => null), auto: s.players.map(() => false), order: shuffle(s, s.players.map((_, i) => i)), picks: s.players.map(() => []), aud: {}, points: s.players.map(() => 0) };
   } else if (seg.game === 'fake') {
-    s.fake = { fact: freshFact(s), lies: s.players.map(() => null), auto: s.players.map(() => false), options: [], picks: s.players.map(() => null), aud: {}, points: s.players.map(() => 0) };
+    s.fake = { fact: freshFact(s), lies: s.players.map(() => null), auto: s.players.map(() => false), options: [], picks: s.players.map(() => null), aud: {}, points: s.players.map(() => 0), shown: null };
   }
   s.phase = { k: 'intro', until: now + dur(s, 'intro') };
 }
@@ -351,6 +395,9 @@ function enterSegment(s: GameState, now: number) {
 /* ------------------------------------------------------------------ actions */
 export interface ActResult { ok: boolean; error?: string }
 const fail = (error: string): ActResult => ({ ok: false, error });
+
+const validSide = (m: Matchup, side: unknown) => Number.isInteger(side) && (side as number) >= 0 && (side as number) < m.seats.length;
+const toggled = (list: number[], x: number) => (list.includes(x) ? list.filter(y => y !== x) : [...list, x]);
 
 /** A seated player's action. Bots act through botMoves(). */
 export function act(s: GameState, seat: number, a: Action, now = Date.now()): ActResult {
@@ -382,7 +429,7 @@ export function act(s: GameState, seat: number, a: Action, now = Date.now()): Ac
       if (ph.k !== 'vote') return fail('Not now');
       const m = s.matchups[ph.idx];
       if (m.seats.includes(seat)) return fail('You wrote one of these, so you sit this vote out');
-      if (a.side !== 0 && a.side !== 1) return fail('Pick A or B');
+      if (!validSide(m, a.side)) return fail('Pick one of the answers');
       m.votes[seat] = a.side;
       return { ok: true };
     }
@@ -421,15 +468,21 @@ export function act(s: GameState, seat: number, a: Action, now = Date.now()): Ac
       const target = Number(a.seat);
       if (!s.players[target]) return fail('Pick a player');
       if (target === seat) return fail('You can’t vote for yourself');
-      o.votes[seat] = target;
+      // One suspect: a tap moves the vote. Two or three: taps add and remove suspects.
+      if (o.odds.length === 1) o.votes[seat] = [target];
+      else {
+        const next = toggled(o.votes[seat], target);
+        if (next.length > o.odds.length) return fail(`Pick ${o.odds.length}. Tap one to unpick it first.`);
+        o.votes[seat] = next;
+      }
       return { ok: true };
     }
     case 'steal': {
       const o = s.odd;
-      if (ph.k !== 'steal' || !o || seat !== o.odd) return fail('Not now');
+      if (ph.k !== 'steal' || !o || !o.caught.includes(seat)) return fail('Not now');
       const text = tidy(a.text, 30);
       if (!text) return fail('Type your guess');
-      o.steal = text;
+      o.steals[seat] = text;
       return { ok: true };
     }
     case 'poll': {
@@ -471,6 +524,7 @@ export function act(s: GameState, seat: number, a: Action, now = Date.now()): Ac
       const o = d.options[Number(a.option)];
       if (!o) return fail('Pick one of the titles');
       if (o.by.includes(seat)) return fail('That one is your own fake');
+      if (d.shown && !d.shown[seat].includes(Number(a.option))) return fail('Pick one of the titles on your screen');
       d.picks[seat] = Number(a.option);
       return { ok: true };
     }
@@ -496,6 +550,22 @@ export function act(s: GameState, seat: number, a: Action, now = Date.now()): Ac
       c.skips--; c.word = freshCharade(s); c.tries = s.players.map(() => []);
       return { ok: true };
     }
+    case 'allGot': {
+      // Big groups: the actor ends the turn early when the room has it.
+      const c = s.charades;
+      if (ph.k !== 'act' || !c || !c.team || seat !== c.order[c.idx]) return fail('Not now');
+      if (!c.got.length) return fail('Nobody has typed it yet');
+      advance(s, now);
+      return { ok: true };
+    }
+    case 'favs': {
+      const d = s.doodle;
+      if (ph.k !== 'gallery' || !d) return fail('Not now');
+      const seats = [...new Set((Array.isArray(a.seats) ? a.seats : []).map(Number))].filter(x => d.gallery.includes(x) && x !== seat);
+      if (seats.length > 3) return fail('You can pick 3');
+      d.favs[seat] = seats;
+      return { ok: true };
+    }
     case 'cwClue': {
       const c = s.codeword;
       if (ph.k !== 'cwClue' || !c || c.givers[c.turn] !== seat) return fail('Not now');
@@ -517,13 +587,15 @@ export function act(s: GameState, seat: number, a: Action, now = Date.now()): Ac
       if (c.givers[c.turn] === seat) return fail('Clue-givers don’t guess');
       const card = c.grid[Number(a.card)];
       if (!card || card.up) return fail('Pick a word that’s still face down');
-      tapCard(s, Number(a.card), seat, now);
+      if (big(s)) crewTap(s, seat, Number(a.card), now);
+      else tapCard(s, Number(a.card), [seat], now);
       return { ok: true };
     }
     case 'cwPass': {
       const c = s.codeword;
       if (ph.k !== 'cwGuess' || !c || c.team[seat] !== c.turn || c.givers[c.turn] === seat) return fail('Not now');
-      endTurn(s, now);
+      if (big(s)) crewTap(s, seat, -1, now);
+      else endTurn(s, now);
       return { ok: true };
     }
     case 'buzz': {
@@ -540,6 +612,7 @@ export function act(s: GameState, seat: number, a: Action, now = Date.now()): Ac
       const o = s.fake.options[Number(a.option)];
       if (!o) return fail('Pick one of the answers');
       if (o.by.includes(seat)) return fail('That one is your own fake');
+      if (s.fake.shown && !s.fake.shown[seat].includes(Number(a.option))) return fail('Pick one of the answers on your screen');
       s.fake.picks[seat] = Number(a.option);
       return { ok: true };
     }
@@ -550,7 +623,7 @@ export function act(s: GameState, seat: number, a: Action, now = Date.now()): Ac
 /** An audience member's vote. Audience votes add a small bonus (Quip Clash) or are shown only (Fake Out). */
 export function audienceAct(s: GameState, who: string, a: Action): ActResult {
   const ph = s.phase;
-  if (a?.t === 'vote' && ph.k === 'vote' && (a.side === 0 || a.side === 1)) { s.matchups[ph.idx].aud[who] = a.side; return { ok: true }; }
+  if (a?.t === 'vote' && ph.k === 'vote' && validSide(s.matchups[ph.idx], a.side)) { s.matchups[ph.idx].aud[who] = a.side; return { ok: true }; }
   if (a?.t === 'picks' && ph.k === 'finalVote' && s.final) {
     const keys = [...new Set((Array.isArray(a.keys) ? a.keys : []).map(Number))].filter(k => s.final!.order[k] != null && s.final!.ans[s.final!.order[k]]).slice(0, 3);
     s.final.aud[who] = keys.map(k => s.final!.order[k]); return { ok: true };
@@ -568,33 +641,34 @@ export function botMoves(s: GameState) {
     if (!p.bot) return;
     if (ph.k === 'write' && s.fake && !s.fake.lies[seat]) {
       const used = new Set(s.fake.lies.filter(Boolean).map(l => loose(l!)));
-      const lie = s.fake.fact.lies.find(l => !used.has(loose(l))) ?? 'a mystery';
-      s.fake.lies[seat] = lie;
+      // In a big group the house fakes can run out; that bot just sits this one out.
+      s.fake.lies[seat] = s.fake.fact.lies.find(l => !used.has(loose(l))) ?? (big(s) ? null : 'a mystery');
     } else if (ph.k === 'write' && s.final && !s.final.ans[seat]) {
       s.final.ans[seat] = pickOne(s, s.final.prompt.safe);
     } else if (ph.k === 'write' && !s.final && !s.fake) {
-      for (const [mi, side] of s.assign[seat]) if (!s.matchups[mi].ans[side]) s.matchups[mi].ans[side] = pickOne(s, s.matchups[mi].prompt.safe);
+      for (const [mi, side] of s.assign[seat]) if (!s.matchups[mi].ans[side]) s.matchups[mi].ans[side] = safeFor(s, s.matchups[mi]);
     } else if (ph.k === 'vote') {
       const m = s.matchups[ph.idx];
-      if (!m.seats.includes(seat)) m.votes[seat] = rand(s) < 0.5 ? 0 : 1;
+      if (!m.seats.includes(seat)) m.votes[seat] = Math.floor(rand(s) * m.seats.length);
     } else if (ph.k === 'finalVote' && s.final) {
       const others = s.final.order.filter(o => o !== seat && s.final!.ans[o]);
       s.final.picks[seat] = shuffle(s, others).slice(0, Math.min(3, others.length));
     } else if (ph.k === 'pick' && s.fake) {
-      const ok = s.fake.options.map((o, i) => ({ o, i })).filter(x => !x.o.by.includes(seat));
+      const ok = s.fake.options.map((o, i) => ({ o, i })).filter(x => !x.o.by.includes(seat) && (!s.fake!.shown || s.fake!.shown[seat].includes(x.i)));
       const truth = ok.find(x => x.o.truth);
       s.fake.picks[seat] = truth && rand(s) < 0.4 ? truth.i : pickOne(s, ok).i;
     } else if (ph.k === 'clue' && s.odd && !s.odd.clues[seat][s.odd.clueN]) {
       const o = s.odd;
-      const list = seat === o.odd ? (o.flip ? o.pair.ca : o.pair.cb) : (o.flip ? o.pair.cb : o.pair.ca);
+      const list = o.odds.includes(seat) ? (o.flip ? o.pair.ca : o.pair.cb) : (o.flip ? o.pair.cb : o.pair.ca);
       const usedNow = new Set(o.clues.flat().filter(Boolean).map(x => loose(x!)));
       o.clues[seat][o.clueN] = list.find(x => !usedNow.has(loose(x))) ?? pickOne(s, list);
     } else if (ph.k === 'oddVote' && s.odd) {
       const o = s.odd;
-      const others = s.players.map((_, i) => i).filter(i => i !== seat);
-      o.votes[seat] = seat !== o.odd && rand(s) < 0.45 ? o.odd : pickOne(s, others);
-    } else if (ph.k === 'steal' && s.odd && seat === s.odd.odd) {
-      s.odd.steal = rand(s) < 0.5 ? oddWords(s.odd).main : (s.odd.flip ? s.odd.pair.b : s.odd.pair.a) + '?';
+      const others = shuffle(s, s.players.map((_, i) => i).filter(i => i !== seat));
+      const guess = o.odds.filter(x => x !== seat && !o.odds.includes(seat) && rand(s) < 0.45);
+      o.votes[seat] = [...new Set([...guess, ...others])].slice(0, o.odds.length);
+    } else if (ph.k === 'steal' && s.odd?.caught.includes(seat)) {
+      s.odd.steals[seat] = rand(s) < 0.5 ? oddWords(s.odd).main : (s.odd.flip ? s.odd.pair.b : s.odd.pair.a) + '?';
     } else if (ph.k === 'poll' && s.poll) {
       s.poll.yes[seat] = rand(s) < 0.5;
       s.poll.guess[seat] = Math.floor(rand(s) * (s.players.length + 1));
@@ -607,9 +681,11 @@ export function botMoves(s: GameState) {
       const d = s.doodle;
       const used = new Set(d.fakes.filter(Boolean).map(l => loose(l!)));
       d.fakes[seat] = d.prompts[d.order[d.idx]]!.lies.find(l => !used.has(loose(l))) ?? 'A mystery doodle';
+    } else if (ph.k === 'gallery' && s.doodle) {
+      s.doodle.favs[seat] = shuffle(s, [...s.doodle.gallery]).slice(0, 3);
     } else if (ph.k === 'titlePick' && s.doodle && s.doodle.order[s.doodle.idx] !== seat) {
       const d = s.doodle;
-      const ok = d.options.map((o, i) => ({ o, i })).filter(x => !x.o.by.includes(seat));
+      const ok = d.options.map((o, i) => ({ o, i })).filter(x => !x.o.by.includes(seat) && (!d.shown || d.shown[seat].includes(x.i)));
       const truth = ok.find(x => x.o.truth);
       if (ok.length) d.picks[seat] = truth && rand(s) < 0.45 ? truth.i : pickOne(s, ok).i;
     }
@@ -639,21 +715,22 @@ function waitingOn(s: GameState): number[] {
     else if (ph.k === 'finalVote' && s.final) done = s.final.picks[seat].length > 0 || s.final.order.filter(o => o !== seat && s.final!.ans[o]).length === 0;
     else if (ph.k === 'pick' && s.fake) done = s.fake.picks[seat] != null || s.fake.options.every(o => o.by.includes(seat));
     else if (ph.k === 'clue' && s.odd) done = !!s.odd.clues[seat][s.odd.clueN];
-    else if (ph.k === 'oddVote' && s.odd) done = s.odd.votes[seat] != null;
-    else if (ph.k === 'steal' && s.odd) done = seat !== s.odd.odd || s.odd.steal != null;
+    else if (ph.k === 'oddVote' && s.odd) done = s.odd.votes[seat].length === s.odd.odds.length;
+    else if (ph.k === 'steal' && s.odd) done = !s.odd.caught.includes(seat) || s.odd.steals[seat] != null;
     else if (ph.k === 'poll' && s.poll) done = s.poll.yes[seat] != null && s.poll.guess[seat] != null;
     else if (ph.k === 'buzz' && s.buzz) done = s.buzz.picks[seat] != null;
     else if (ph.k === 'cwClue' && s.codeword) done = s.codeword.givers[s.codeword.turn] !== seat;
     else if (ph.k === 'draw' && s.doodle) done = !!s.doodle.drawings[seat];
     else if (ph.k === 'title' && s.doodle) done = s.doodle.order[s.doodle.idx] === seat || !!s.doodle.fakes[seat];
     else if (ph.k === 'titlePick' && s.doodle) done = s.doodle.order[s.doodle.idx] === seat || s.doodle.picks[seat] != null || s.doodle.options.every(o => o.by.includes(seat));
+    else if (ph.k === 'gallery' && s.doodle) done = s.doodle.favs[seat].length > 0 || s.doodle.gallery.every(x => x === seat);
     if (!done) out.push(seat);
   });
   return out;
 }
 /** Seats (people) the current phase still waits for. */
 export const pending = waitingOn;
-const INPUT = new Set<Phase['k']>(['write', 'vote', 'finalVote', 'pick', 'clue', 'oddVote', 'steal', 'poll', 'draw', 'title', 'titlePick', 'act', 'buzz']);
+const INPUT = new Set<Phase['k']>(['write', 'vote', 'finalVote', 'pick', 'clue', 'oddVote', 'steal', 'poll', 'draw', 'title', 'titlePick', 'gallery', 'act', 'buzz']);
 const inputPhase = (k: Phase['k']) => INPUT.has(k);
 
 /**
@@ -663,6 +740,7 @@ const inputPhase = (k: Phase['k']) => INPUT.has(k);
 export function tick(s: GameState, now: number, connected: (seat: number) => boolean = () => true): boolean {
   const ph = s.phase;
   if (ph.k === 'over') return false;
+  s.here = s.players.map((_, i) => connected(i));
   let changed = false;
   if (ph.k === 'act' && s.charades) {
     const c = s.charades;
@@ -707,12 +785,13 @@ function advance(s: GameState, now: number) {
     case 'oddVote': {
       const o = s.odd!;
       const count = s.players.map(() => 0);
-      o.votes.forEach(v => { if (v != null) count[v]++; });
-      const top = Math.max(...count);
-      const leaders = count.map((c, i) => (c === top ? i : -1)).filter(i => i >= 0);
-      o.accused = top > 0 && leaders.length === 1 ? leaders[0] : null;
-      o.caught = o.accused === o.odd;
-      if (o.caught) s.phase = { k: 'steal', until: now + dur(s, 'steal') };
+      o.votes.forEach(v => v.forEach(x => count[x]++));
+      // The most-voted seats are out, as many as there are odd ones. A tie for the last place saves everyone in it.
+      const ranked = count.map((c, i) => ({ c, i })).filter(x => x.c > 0).sort((x, y) => y.c - x.c);
+      const k = o.odds.length, next = ranked[k]?.c ?? 0;
+      o.accused = ranked.slice(0, k).filter(x => x.c > next).map(x => x.i);
+      o.caught = o.accused.filter(x => o.odds.includes(x));
+      if (o.caught.length) s.phase = { k: 'steal', until: now + dur(s, 'steal') };
       else { scoreOdd(s, seg.mult); s.phase = { k: 'oddReveal', until: now + dur(s, 'oddReveal') }; }
       break;
     }
@@ -728,6 +807,7 @@ function advance(s: GameState, now: number) {
       const d = s.doodle!;
       d.prompts.forEach((pr, seat) => { if (pr && !d.drawings[seat] && !s.players[seat].bot) s.stats[seat].timedOut++; });
       d.order = shuffle(s, d.drawings.map((x, i) => (x ? i : -1)).filter(i => i >= 0));
+      if (big(s)) d.gallery = d.order.splice(BIG_DRAWINGS).sort((x, y) => x - y);
       if (!d.order.length) s.phase = { k: 'scores', until: now + dur(s, 'scores') };
       else startTitle(s, now);
       break;
@@ -743,12 +823,18 @@ function advance(s: GameState, now: number) {
     case 'titleReveal': {
       const d = s.doodle!;
       if (d.idx + 1 < d.order.length) { d.idx++; startTitle(s, now); }
+      else if (d.gallery.length) { d.points = s.players.map(() => 0); s.phase = { k: 'gallery', until: now + dur(s, 'gallery') }; }
       else s.phase = { k: 'scores', until: now + dur(s, 'scores') };
       break;
     }
+    case 'gallery':
+      scoreGallery(s, seg.mult);
+      s.phase = { k: 'galleryReveal', until: now + dur(s, 'galleryReveal') };
+      break;
     case 'act': {
       const c = s.charades!;
       const actor = c.order[c.idx];
+      if (c.team) scoreCrew(s, actor);
       award(s, actor, c.actorPts);
       s.phase = { k: 'actReveal', until: now + dur(s, 'actReveal') };
       break;
@@ -781,9 +867,13 @@ function advance(s: GameState, now: number) {
       if (!s.players[s.codeword!.givers[s.codeword!.turn]].bot) s.stats[s.codeword!.givers[s.codeword!.turn]].timedOut++;
       endTurn(s, now);
       break;
-    case 'cwGuess':
-      endTurn(s, now);
+    case 'cwGuess': {
+      // Big groups: when time is up on a word, the crew's favourite stands. No votes ends the turn.
+      const lead = big(s) ? crewLead(s) : -1;
+      if (lead >= 0) flipForCrew(s, lead, now);
+      else endTurn(s, now);
       break;
+    }
     case 'cwEnd':
       s.phase = { k: 'scores', until: now + dur(s, 'scores') };
       break;
@@ -804,6 +894,7 @@ function advance(s: GameState, now: number) {
     case 'oddReveal':
     case 'finalReveal':
     case 'fakeReveal':
+    case 'galleryReveal':
       s.phase = { k: 'scores', until: now + dur(s, 'scores') };
       break;
     case 'pick':
@@ -820,15 +911,20 @@ function advance(s: GameState, now: number) {
 
 /** Skip the rest of a reveal or score card (host button). Input phases can't be skipped. */
 export function skip(s: GameState, now: number): boolean {
-  if (!['intro', 'reveal', 'finalReveal', 'fakeReveal', 'scores', 'oddReveal', 'pollReveal', 'titleReveal', 'actReveal', 'cwEnd', 'buzzReveal'].includes(s.phase.k)) return false;
+  if (!['intro', 'reveal', 'finalReveal', 'fakeReveal', 'scores', 'oddReveal', 'pollReveal', 'titleReveal', 'galleryReveal', 'actReveal', 'cwEnd', 'buzzReveal'].includes(s.phase.k)) return false;
   advance(s, now);
   return true;
 }
 
 /* ------------------------------------------------------------------ filling gaps and scoring */
+/** A safe answer nobody else in this matchup has, if the prompt has one left. */
+function safeFor(s: GameState, m: Matchup): string {
+  const free = m.prompt.safe.filter(x => !m.ans.includes(x));
+  return pickOne(s, free.length ? free : m.prompt.safe);
+}
 function fillQuip(s: GameState) {
-  for (const m of s.matchups) for (const side of [0, 1] as const) {
-    if (!m.ans[side]) { m.ans[side] = pickOne(s, m.prompt.safe); m.auto[side] = true; if (!s.players[m.seats[side]].bot) s.stats[m.seats[side]].timedOut++; }
+  for (const m of s.matchups) for (let side = 0; side < m.seats.length; side++) {
+    if (!m.ans[side]) { m.ans[side] = safeFor(s, m); m.auto[side] = true; if (!s.players[m.seats[side]].bot) s.stats[m.seats[side]].timedOut++; }
   }
 }
 function fillFinal(s: GameState) {
@@ -851,26 +947,40 @@ function buildOptions(s: GameState) {
   const opts: FakeOption[] = [{ text: f.fact.truth, truth: true, by: [], house: false }];
   f.lies.forEach((l, seat) => { if (l) opts.push({ text: l, truth: false, by: [seat], house: false }); });
   // House fakes fill the board up to at least four answers (and stand in for anyone who ran out of time).
-  const want = Math.max(4, s.players.length + 1);
+  const want = Math.max(4, big(s) ? BIG_FAKES + 1 : s.players.length + 1);
   for (const h of f.fact.lies) {
     if (opts.length >= want) break;
     if (!opts.some(o => loose(o.text) === loose(h))) opts.push({ text: h, truth: false, by: [], house: true });
   }
   f.options = shuffle(s, opts);
+  f.shown = big(s) ? dealOptions(s, f.options) : null;
+}
+/** Big groups: each phone gets the truth and a few fakes, dealt so every fake lands on about the same number of phones. */
+function dealOptions(s: GameState, options: FakeOption[]): number[][] {
+  const truth = options.findIndex(o => o.truth);
+  const dealt = options.map(() => 0);
+  const out: number[][] = s.players.map(() => []);
+  for (const seat of shuffle(s, s.players.map((_, i) => i))) {
+    const fakes = shuffle(s, options.map((_, i) => i).filter(i => i !== truth && !options[i].by.includes(seat)));
+    const mine = fakes.sort((a, b) => dealt[a] - dealt[b]).slice(0, BIG_FAKES);
+    mine.forEach(i => dealt[i]++);
+    out[seat] = shuffle(s, [truth, ...mine]);
+  }
+  return out;
 }
 
 const award = (s: GameState, seat: number, pts: number) => { s.scores[seat] += pts; s.stats[seat].points += pts; };
 
-/** Quip Clash: the pot is split by share of player votes (90%) and audience votes (10%). Timed-out or filtered answers score nothing. */
+/** Quip Clash: the pot (1000, or 2000 between the three or four answers of a big group) is split by share of player votes (90%) and audience votes (10%). Timed-out or filtered answers score nothing. */
 function scoreMatchup(s: GameState, idx: number, mult: number) {
   const m = s.matchups[idx];
-  const pot = 1000 * mult;
-  const v = [0, 0]; m.votes.forEach(x => { if (x != null) v[x]++; });
-  const a = [0, 0]; Object.values(m.aud).forEach(x => a[x]++);
-  const V = v[0] + v[1], A = a[0] + a[1];
-  for (const side of [0, 1] as const) {
+  const pot = (m.seats.length > 2 ? 2000 : 1000) * mult;
+  const v = m.seats.map(() => 0); m.votes.forEach(x => { if (x != null) v[x]++; });
+  const a = m.seats.map(() => 0); Object.values(m.aud).forEach(x => a[x]++);
+  const V = v.reduce((x, y) => x + y, 0), A = a.reduce((x, y) => x + y, 0);
+  for (let side = 0; side < m.seats.length; side++) {
     const ps = V ? v[side] / V : 0, as = A ? a[side] / A : 0;
-    const share = V && A ? 0.9 * ps + 0.1 * as : V ? ps : A ? as : 0.5;
+    const share = V && A ? 0.9 * ps + 0.1 * as : V ? ps : A ? as : 1 / m.seats.length;
     const seat = m.seats[side];
     let pts = m.auto[side] ? 0 : Math.round((pot * share) / 10) * 10;
     if (!m.auto[side] && V > 0 && v[side] === V) { pts += 250 * mult; m.sweep = side; s.stats[seat].sweeps++; }
@@ -911,17 +1021,28 @@ function scoreFake(s: GameState, mult: number) {
 }
 
 /* ------------------------------------------------------------------ the newer games */
-/** Odd One Out: catch the odd one and each voter for them gets 400; the caught odd one can steal 600 by naming the table's word; an escape is worth 1000. */
+/**
+ * Odd One Out: catch the odd one and each voter for them gets 400 (300 each with two odd ones, 200 each with three);
+ * a caught odd one can steal 600 by naming the table's word; an escape is worth 1000.
+ */
 function scoreOdd(s: GameState, mult: number) {
   const o = s.odd!;
-  if (o.caught) {
-    o.votes.forEach((v, seat) => { if (v === o.odd) { o.points[seat] += 400 * mult; s.stats[seat].caught++; } });
-    o.stole = o.steal != null && loose(o.steal).replace(/s$/, '') === loose(oddWords(o).main).replace(/s$/, '');
-    if (o.stole) { o.points[o.odd] += 600 * mult; s.stats[o.odd].steals++; }
-  } else { o.points[o.odd] += 1000 * mult; s.stats[o.odd].escapes++; }
+  const each = [400, 300, 200][o.odds.length - 1] ?? 200;
+  const word = loose(oddWords(o).main).replace(/s$/, '');
+  for (const odd of o.odds) {
+    if (!o.caught.includes(odd)) { o.points[odd] += 1000 * mult; s.stats[odd].escapes++; continue; }
+    o.votes.forEach((v, seat) => { if (v.includes(odd)) { o.points[seat] += each * mult; s.stats[seat].caught++; } });
+    if (o.steals[odd] != null && loose(o.steals[odd]).replace(/s$/, '') === word) { o.stole.push(odd); o.points[odd] += 600 * mult; s.stats[odd].steals++; }
+  }
   o.points.forEach((pts, seat) => award(s, seat, pts));
 }
-/** Family Poll: exact guess 1000, off by one 500, off by two 100. Only answers that came in count. */
+/** Family Poll points for a guess that is `off` by some: 1000, 500, 100, or in a big group fading out over a quarter of the table. */
+export function pollPoints(off: number, people: number): number {
+  if (!isBig(people)) return [1000, 500, 100][off] ?? 0;
+  const span = Math.ceil(people / 4);
+  return off === 0 ? 1000 : Math.max(0, Math.round((900 * (1 - off / span)) / 10) * 10);
+}
+/** Family Poll: closest guesses score most. Only answers that came in count. */
 function scorePoll(s: GameState, mult: number) {
   const q = s.poll!;
   q.yes.forEach((y, seat) => { if (y == null && !s.players[seat].bot) s.stats[seat].timedOut++; });
@@ -930,7 +1051,7 @@ function scorePoll(s: GameState, mult: number) {
   q.guess.forEach((g, seat) => {
     if (g == null) return;
     const off = Math.abs(g - q.count);
-    const pts = (off === 0 ? 1000 : off === 1 ? 500 : off === 2 ? 100 : 0) * mult;
+    const pts = pollPoints(off, s.players.length) * mult;
     if (off === 0) s.stats[seat].exact++;
     q.points[seat] = pts;
     award(s, seat, pts);
@@ -938,7 +1059,7 @@ function scorePoll(s: GameState, mult: number) {
 }
 function startTitle(s: GameState, now: number) {
   const d = s.doodle!;
-  d.fakes = s.players.map(() => null); d.options = []; d.picks = s.players.map(() => null); d.aud = {}; d.points = s.players.map(() => 0);
+  d.fakes = s.players.map(() => null); d.options = []; d.picks = s.players.map(() => null); d.aud = {}; d.points = s.players.map(() => 0); d.shown = null;
   s.phase = { k: 'title', until: now + dur(s, 'title') };
 }
 function buildTitles(s: GameState) {
@@ -951,28 +1072,38 @@ function buildTitles(s: GameState) {
     else if (seat !== artist && !s.players[seat].bot) s.stats[seat].timedOut++;
   });
   for (const h of pr.lies) {
-    if (opts.length >= 4) break;
+    if (opts.length >= (big(s) ? BIG_FAKES + 1 : 4)) break;
     if (!opts.some(o => loose(o.text) === loose(h))) opts.push({ text: h, truth: false, by: [], house: true });
   }
   d.options = shuffle(s, opts);
+  d.shown = big(s) ? dealOptions(s, d.options) : null;
 }
-/** Doodle Dupe: 500 for finding the real title and 250 to the artist for each finder; 250 per person your fake title fooled. */
+/** Doodle Dupe: 500 for finding the real title and 250 to the artist for each finder (big groups: up to 1000, by the share who found it); 250 per person your fake title fooled. */
 function scoreTitles(s: GameState, mult: number) {
   const d = s.doodle!;
   const artist = d.order[d.idx];
   d.picks.forEach((p, seat) => {
     if (p == null) return;
     const o = d.options[p];
-    if (o.truth) { d.points[seat] += 500 * mult; s.stats[seat].truths++; d.points[artist] += 250 * mult; s.stats[artist].artFound++; }
+    if (o.truth) { d.points[seat] += 500 * mult; s.stats[seat].truths++; if (!big(s)) d.points[artist] += 250 * mult; s.stats[artist].artFound++; }
     else for (const author of o.by) { d.points[author] += 250 * mult; s.stats[author].fooled++; }
   });
+  // With 20 people, 250 a finder would bury everyone whose drawing wasn't one of the six.
+  const picked = d.picks.filter(p => p != null).length;
+  if (big(s) && picked) d.points[artist] += Math.round((1000 * d.picks.filter(p => p != null && d.options[p].truth).length) / picked / 10) * 10 * mult;
+  d.points.forEach((pts, seat) => award(s, seat, pts));
+}
+/** Doodle Dupe gallery (big groups): each favourite is worth 100. */
+function scoreGallery(s: GameState, mult: number) {
+  const d = s.doodle!;
+  d.favs.forEach(f => f.forEach(t => { d.points[t] += 100 * mult; }));
   d.points.forEach((pts, seat) => award(s, seat, pts));
 }
 function startAct(s: GameState, now: number) {
   const c = s.charades!;
   const actor = c.order[c.idx];
   const len = dur(s, 'act');
-  c.startedAt = now; c.got = []; c.tries = s.players.map(() => []); c.actorPts = 0;
+  c.startedAt = now; c.got = []; c.tries = s.players.map(() => []); c.actorPts = 0; c.crewPts = 0;
   // Bots guess right about two times in three, somewhere between 15% and 70% of the way through.
   c.botAt = s.players.map((p, seat) => (p.bot && seat !== actor && rand(s) < 0.65 ? now + Math.round(len * (0.15 + rand(s) * 0.55)) : null));
   s.phase = { k: 'act', until: now + len };
@@ -985,10 +1116,21 @@ function charadeGot(s: GameState, seat: number, now: number) {
   const left = Math.max(0, Math.min(1, (s.phase.until - now) / len));
   const pts = Math.round((200 + 600 * left) / 10) * 10;
   c.got.push({ seat, ms: Math.max(0, now - c.startedAt), pts });
-  c.actorPts += 200;
+  if (!c.team) c.actorPts += 200;
   award(s, seat, pts);
   s.stats[seat].got++;
   s.stats[c.order[c.idx]].acted++;
+}
+
+/** Charades in crews: the actor earns up to 1000 by the share of the room that got it, their crewmates up to 500 by the share of the crew. */
+function scoreCrew(s: GameState, actor: number) {
+  const c = s.charades!, team = c.team!;
+  const share = (seats: number[]) => (seats.length ? seats.filter(x => c.got.some(g => g.seat === x)).length / seats.length : 0);
+  const others = s.players.map((_, i) => i).filter(i => i !== actor);
+  const crew = others.filter(i => team[i] === team[actor]);
+  c.actorPts = Math.round(100 * share(others)) * 10;
+  c.crewPts = Math.round(50 * share(crew)) * 10;
+  crew.forEach(seat => award(s, seat, c.crewPts));
 }
 
 /* ------------------------------------------------------------------ Codeword Crew */
@@ -1006,7 +1148,7 @@ function newCodeword(s: GameState): CodewordState {
   shuffle(s, owners);
   return {
     team, givers: [giver(0), giver(1)], grid: words.map((w, i) => ({ w: w.w, h: w.h, owner: owners[i], up: false, by: null })),
-    turn: first, turns: 0, clue: null, left: 0, log: [], botAt: 0, winner: null, reason: null,
+    turn: first, turns: 0, clue: null, left: 0, log: [], botAt: 0, winner: null, reason: null, taps: s.players.map(() => null),
   };
 }
 const teamHumans = (s: GameState, t: 0 | 1, guessersOnly: boolean) => s.players.filter((p, i) => !p.bot && s.codeword!.team[i] === t && (!guessersOnly || s.codeword!.givers[t] !== i)).length;
@@ -1018,20 +1160,43 @@ function startClue(s: GameState, now: number) {
 }
 function giveClue(s: GameState, text: string, n: number, now: number) {
   const c = s.codeword!;
-  c.clue = { text, n }; c.left = n + 1;
+  c.clue = { text, n }; c.left = n + 1; c.taps = s.players.map(() => null);
   c.log.push({ team: c.turn, text, n, got: 0 });
   // Bots guess for a team with no people guessing.
   c.botAt = teamHumans(s, c.turn, true) ? 0 : now + 3000;
   s.phase = { k: 'cwGuess', until: now + dur(s, 'cwGuess') };
 }
-function tapCard(s: GameState, i: number, seat: number, now: number) {
+/** The people guessing for the crew whose turn it is, not counting anyone who dropped. */
+const guessers = (s: GameState) => s.players.map((_, i) => i).filter(i => !s.players[i].bot && s.here[i] && s.codeword!.team[i] === s.codeword!.turn && s.codeword!.givers[s.codeword!.turn] !== i);
+export const crewNeeds = (s: GameState) => Math.floor(guessers(s).length / 2) + 1;
+function crewTap(s: GameState, seat: number, card: number, now: number) {
+  const c = s.codeword!;
+  c.taps[seat] = c.taps[seat] === card ? null : card;
+  if (c.taps.filter(t => t === card).length < crewNeeds(s)) return;
+  if (card < 0) endTurn(s, now);
+  else flipForCrew(s, card, now);
+}
+/** The word most of the crew wants, -1 if they want to stop or haven't voted. */
+function crewLead(s: GameState): number {
+  const count = new Map<number, number>();
+  s.codeword!.taps.forEach(t => { if (t != null) count.set(t, (count.get(t) ?? 0) + 1); });
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1;
+}
+function flipForCrew(s: GameState, card: number, now: number) {
+  const c = s.codeword!;
+  const by = c.taps.map((t, i) => (t === card ? i : -1)).filter(i => i >= 0);
+  c.taps = s.players.map(() => null);
+  tapCard(s, card, by, now);
+  if (s.phase.k === 'cwGuess') s.phase = { k: 'cwGuess', until: now + dur(s, 'cwGuess') };
+}
+function tapCard(s: GameState, i: number, seats: number[], now: number) {
   const c = s.codeword!;
   const card = c.grid[i];
-  card.up = true; card.by = seat;
+  card.up = true; card.by = seats.length === 1 ? seats[0] : null;
   const mult = segment(s).mult;
   if (card.owner === c.turn) {
     c.log[c.log.length - 1].got++;
-    s.stats[seat].found++;
+    seats.forEach(seat => s.stats[seat].found++);
     s.players.forEach((_, p) => { if (c.team[p] === c.turn) award(s, p, 100 * mult); });
     if (c.grid.every(g => g.owner !== c.turn || g.up)) return winCodeword(s, c.turn, 'all', now);
     c.left--;
@@ -1084,8 +1249,8 @@ function codewordBot(s: GameState, now: number, forGiver = false) {
   const guesser = s.players.findIndex((_, i) => c.team[i] === c.turn && c.givers[c.turn] !== i) ;
   const who = guesser >= 0 ? guesser : c.givers[c.turn];
   // Bots trust a matching hint; with no match they take one careful guess and stop.
-  if (match.length) tapCard(s, pickOne(s, match).i, who, now);
-  else if (c.log[c.log.length - 1].got === 0 && rand(s) < 0.7) tapCard(s, pickOne(s, down).i, who, now);
+  if (match.length) tapCard(s, pickOne(s, match).i, [who], now);
+  else if (c.log[c.log.length - 1].got === 0 && rand(s) < 0.7) tapCard(s, pickOne(s, down).i, [who], now);
   else endTurn(s, now);
 }
 
@@ -1127,33 +1292,51 @@ export interface View {
   you: number | null; players: PlayerView[];
   waiting: number;
   write?: { kind: 'quip'; prompts: { text: string; answer: string; auto: boolean }[] } | { kind: 'final'; prompt: string; answer: string; auto: boolean } | { kind: 'fake'; fact: string; lie: string };
-  matchup?: { n: number; of: number; prompt: string; answers: [string, string]; canVote: boolean; vote: 0 | 1 | null; reveal?: { seats: [number, number]; votes: [number[], number[]]; aud: [number, number]; points: [number, number]; sweep: 0 | 1 | null; auto: [boolean, boolean] } };
+  matchup?: { n: number; of: number; prompt: string; answers: string[]; canVote: boolean; vote: number | null; reveal?: { seats: number[]; votes: number[][]; aud: number[]; points: number[]; sweep: number | null; auto: boolean[] } };
   final?: { prompt: string; answers: { key: number; text: string; mine: boolean }[]; picks: number[]; reveal?: { key: number; seat: number; text: string; picks: number; aud: number; points: number; auto: boolean }[] };
-  fake?: { fact: string; options: { text: string; mine: boolean }[]; pick: number | null; reveal?: { text: string; truth: boolean; house: boolean; by: number[]; pickers: number[]; aud: number }[]; points?: number[] };
+  /** options carry the key to send back. `dealt`: big group, so every phone has its own six and the stage shows none. */
+  fake?: { fact: string; options: { key: number; text: string; mine: boolean }[]; dealt: boolean; pick: number | null; more?: number; reveal?: { text: string; truth: boolean; house: boolean; by: number[]; pickers: number[]; aud: number }[]; points?: number[] };
   odd?: {
-    cat: string; word: string | null; clueN: number; clues: (string | null)[][]; myClue: string | null; myVote: number | null; amOdd?: boolean;
-    reveal?: { votes: (number | null)[]; accused: number | null; odd: number; main: string; oddWord: string; caught: boolean; steal: string | null; stole: boolean; points: number[] };
+    cat: string; word: string | null; clueN: number; clues: (string | null)[][]; myClue: string | null; myVotes: number[]; count: number; amOdd?: boolean; mySteal?: string | null;
+    reveal?: { votes: number[][]; accused: number[]; odds: number[]; main: string; oddWord: string; caught: number[]; steals: Record<number, string>; stole: number[]; points: number[] };
   };
   poll?: { question: string; yes: boolean | null; guess: number | null; n: number; reveal?: { count: number; total: number; guesses: (number | null)[]; points: number[] } };
   doodle?: {
     prompt: string | null; drawn: boolean; drawing: Stroke[] | null; artist: number | null; n: number; of: number;
-    myFake: string | null; options: { text: string; mine: boolean }[]; pick: number | null;
+    myFake: string | null; options: { key: number; text: string; mine: boolean }[]; dealt: boolean; pick: number | null; more?: number;
     reveal?: { text: string; truth: boolean; house: boolean; by: number[]; pickers: number[]; aud: number }[]; points?: number[];
+    /** Gallery vote: whose drawings are up. The drawings come once in a `gallery` message, since there can be 14 of them. */
+    gallery?: { seats: number[]; favs: number[]; votes?: number[] };
   };
   charades?: {
     actor: number; n: number; of: number; cat: string; words: number; word: string | null; skips: number;
-    got: { seat: number; ms: number; pts: number }[]; tries: string[]; iGot: boolean; reveal?: { word: string; actorPts: number };
+    got: { seat: number; ms: number; pts: number }[]; tries: string[]; iGot: boolean; team: (0 | 1)[] | null; reveal?: { word: string; actorPts: number; crewPts: number };
   };
   codeword?: {
     team: (0 | 1)[]; givers: [number, number]; turn: 0 | 1; myTeam: 0 | 1 | null; amGiver: boolean;
     /** owner is only shown to clue-givers, for turned-over cards, and at the end. */
     grid: { w: string; owner: 0 | 1 | 2 | 3 | null; up: boolean; by: number | null }[];
     clue: { text: string; n: number } | null; left: number; log: { team: 0 | 1; text: string; n: number; got: number }[];
-    found: [number, number]; need: [number, number]; winner: 0 | 1 | null; reason: 'all' | 'trap' | 'time' | null;
+    found: [number, number]; need: [number, number];
+    /** Big groups: votes for each word and for ending the turn, how many it takes, and your own (-1 = end the turn). */
+    crew: { votes: number[]; pass: number; needs: number; mine: number | null } | null; winner: 0 | 1 | null; reason: 'all' | 'trap' | 'time' | null;
   };
   buzz?: { q: string; choices: string[]; n: number; of: number; pick: number | null; answered: number; reveal?: { right: number; picks: (number | null)[]; ms: (number | null)[]; first: number | null; points: number[] } };
   standings?: Standing[];
   stats?: Stat[];
+}
+
+type Shown = { text: string; truth: boolean; house: boolean; by: number[]; pickers: number[]; aud: number };
+/** Big groups: the reveal shows the truth and the fakes that fooled the most people, not all twenty. */
+const topFakes = (all: Shown[]) => [...all.filter(o => o.truth), ...all.filter(o => !o.truth && o.pickers.length).sort((a, b) => b.pickers.length - a.pickers.length).slice(0, 5)];
+/** The answers this person picks from: all of them, or their own handful in a big group. */
+function optionsFor(options: FakeOption[], shown: number[][] | null, seat: number | null, audId?: string) {
+  let keys = options.map((_, i) => i);
+  if (shown) {
+    let h = 0; for (const ch of audId ?? '') h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    keys = seat != null ? shown[seat] : audId ? shown[h % shown.length] : [];
+  }
+  return keys.map(key => ({ key, text: options[key].text, mine: seat != null && options[key].by.includes(seat) }));
 }
 
 export function viewFor(s: GameState, seat: number | null, audId?: string): View {
@@ -1169,7 +1352,7 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
     else if (s.final) v.write = { kind: 'final', prompt: s.final.prompt.text, answer: s.final.ans[seat] ?? '', auto: s.final.auto[seat] };
     else v.write = { kind: 'quip', prompts: s.assign[seat].map(([mi, side]) => ({ text: s.matchups[mi].prompt.text, answer: s.matchups[mi].ans[side], auto: s.matchups[mi].auto[side] })) };
   }
-  if (ph.k === 'write' && s.fake) v.fake = { fact: s.fake.fact.text, options: [], pick: null };
+  if (ph.k === 'write' && s.fake) v.fake = { fact: s.fake.fact.text, options: [], dealt: big(s), pick: null };
   if (ph.k === 'write' && s.final) v.final = { prompt: s.final.prompt.text, answers: [], picks: [] };
   if (ph.k === 'vote' || ph.k === 'reveal') {
     const m = s.matchups[ph.idx];
@@ -1179,8 +1362,8 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
       vote: seat != null ? m.votes[seat] : audId ? m.aud[audId] ?? null : null,
     };
     if (ph.k === 'reveal') {
-      const votes: [number[], number[]] = [[], []]; m.votes.forEach((x, i) => { if (x != null) votes[x].push(i); });
-      const aud: [number, number] = [0, 0]; Object.values(m.aud).forEach(x => aud[x]++);
+      const votes: number[][] = m.seats.map(() => []); m.votes.forEach((x, i) => { if (x != null) votes[x].push(i); });
+      const aud = m.seats.map(() => 0); Object.values(m.aud).forEach(x => aud[x]++);
       v.matchup.reveal = { seats: m.seats, votes, aud, points: m.points, sweep: m.sweep, auto: m.auto };
     }
   }
@@ -1201,11 +1384,13 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
     const f = s.fake;
     v.fake = {
       fact: f.fact.text,
-      options: f.options.map(o => ({ text: o.text, mine: seat != null && o.by.includes(seat) })),
+      options: optionsFor(f.options, f.shown, seat, audId), dealt: !!f.shown,
       pick: seat != null ? f.picks[seat] : audId ? f.aud[audId] ?? null : null,
     };
     if (ph.k === 'fakeReveal') {
-      v.fake.reveal = f.options.map((o, i) => ({ text: o.text, truth: o.truth, house: o.house, by: o.by, pickers: f.picks.map((p, seatI) => (p === i ? seatI : -1)).filter(x => x >= 0), aud: Object.values(f.aud).filter(x => x === i).length }));
+      const all = f.options.map((o, i) => ({ text: o.text, truth: o.truth, house: o.house, by: o.by, pickers: f.picks.map((p, seatI) => (p === i ? seatI : -1)).filter(x => x >= 0), aud: Object.values(f.aud).filter(x => x === i).length }));
+      v.fake.reveal = f.shown ? topFakes(all) : all;
+      v.fake.more = all.filter(o => o.pickers.length).length - v.fake.reveal.filter(o => o.pickers.length).length;
       v.fake.points = f.points;
     }
   }
@@ -1215,12 +1400,12 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
     v.odd = {
       cat: o.pair.cat, word: seat != null ? oddWordOf(o, seat) : null, clueN: o.clueN,
       clues: o.clues.map((c, i) => c.map((x, k) => (k < shown || i === seat ? x : null))),
-      myClue: seat != null ? o.clues[seat][o.clueN] : null, myVote: seat != null ? o.votes[seat] : null,
+      myClue: seat != null ? o.clues[seat][o.clueN] : null, myVotes: seat != null ? o.votes[seat] : [], count: o.odds.length,
     };
-    if (ph.k === 'steal') v.odd.amOdd = seat === o.odd;
+    if (ph.k === 'steal') { v.odd.amOdd = seat != null && o.caught.includes(seat); v.odd.mySteal = seat != null ? o.steals[seat] ?? null : null; }
     if (ph.k === 'steal' || ph.k === 'oddReveal' || ph.k === 'scores') {
       const w = oddWords(o);
-      v.odd.reveal = { votes: o.votes, accused: o.accused, odd: o.odd, main: ph.k === 'steal' ? '' : w.main, oddWord: w.odd, caught: o.caught, steal: ph.k === 'steal' ? null : o.steal, stole: o.stole, points: o.points };
+      v.odd.reveal = { votes: o.votes, accused: o.accused, odds: ph.k === 'steal' ? o.caught : o.odds, main: ph.k === 'steal' ? '' : w.main, oddWord: w.odd, caught: o.caught, steals: ph.k === 'steal' ? {} : o.steals, stole: o.stole, points: o.points };
     }
   }
   if (s.poll) {
@@ -1235,12 +1420,19 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
       prompt: seat != null && ph.k === 'draw' ? d.prompts[seat]?.text ?? null : null, drawn: seat != null && !!d.drawings[seat],
       drawing: artist != null ? d.drawings[artist] : null, artist, n: d.idx + 1, of: d.order.length,
       myFake: seat != null ? d.fakes[seat] : null,
-      options: ph.k === 'titlePick' || ph.k === 'titleReveal' ? d.options.map(o => ({ text: o.text, mine: seat != null && o.by.includes(seat) })) : [],
+      options: ph.k === 'titlePick' || ph.k === 'titleReveal' ? optionsFor(d.options, d.shown, seat, audId) : [], dealt: big(s),
       pick: seat != null ? d.picks[seat] : audId ? d.aud[audId] ?? null : null,
     };
     if (ph.k === 'titleReveal') {
-      v.doodle.reveal = d.options.map((o, i) => ({ text: o.text, truth: o.truth, house: o.house, by: o.by, pickers: d.picks.map((p, si) => (p === i ? si : -1)).filter(x => x >= 0), aud: Object.values(d.aud).filter(x => x === i).length }));
+      const all = d.options.map((o, i) => ({ text: o.text, truth: o.truth, house: o.house, by: o.by, pickers: d.picks.map((p, si) => (p === i ? si : -1)).filter(x => x >= 0), aud: Object.values(d.aud).filter(x => x === i).length }));
+      v.doodle.reveal = d.shown ? topFakes(all) : all;
+      v.doodle.more = all.filter(o => o.pickers.length).length - v.doodle.reveal.filter(o => o.pickers.length).length;
       v.doodle.points = d.points;
+    }
+    if (ph.k === 'gallery' || ph.k === 'galleryReveal') {
+      v.doodle.drawing = null; v.doodle.artist = null;
+      v.doodle.gallery = { seats: d.gallery, favs: seat != null ? d.favs[seat] : [] };
+      if (ph.k === 'galleryReveal') { v.doodle.gallery.votes = d.gallery.map(x => d.favs.filter(f => f.includes(x)).length); v.doodle.points = d.points; }
     }
   }
   if (s.charades && s.charades.order.length) {
@@ -1249,9 +1441,9 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
     const showWord = ph.k === 'actReveal' || ph.k === 'scores' || (seat === actor && ph.k === 'act');
     v.charades = {
       actor, n: c.idx + 1, of: c.order.length, cat: c.word.cat, words: c.word.word.split(' ').length, word: showWord ? c.word.word : null,
-      skips: c.skips, got: c.got, tries: seat != null ? c.tries[seat] : [], iGot: seat != null && c.got.some(g => g.seat === seat),
+      skips: c.skips, got: c.got, tries: seat != null ? c.tries[seat] : [], iGot: seat != null && c.got.some(g => g.seat === seat), team: c.team,
     };
-    if (ph.k === 'actReveal') v.charades.reveal = { word: c.word.word, actorPts: c.actorPts };
+    if (ph.k === 'actReveal') v.charades.reveal = { word: c.word.word, actorPts: c.actorPts, crewPts: c.crewPts };
   }
   if (s.codeword) {
     const c = s.codeword;
@@ -1263,6 +1455,7 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
       grid: c.grid.map(g => ({ w: g.w, owner: showAll || g.up ? g.owner : null, up: g.up, by: g.by })),
       clue: c.clue, left: c.left, log: c.log.slice(-8), found: [count(0, true), count(1, true)], need: [count(0, false), count(1, false)],
       winner: c.winner, reason: c.reason,
+      crew: big(s) ? { votes: c.grid.map((_, i) => c.taps.filter(t => t === i).length), pass: c.taps.filter(t => t === -1).length, needs: crewNeeds(s), mine: seat != null ? c.taps[seat] : null } : null,
     };
   }
   if (s.buzz) {

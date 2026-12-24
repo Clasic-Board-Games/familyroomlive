@@ -4,13 +4,15 @@
 //   game -> launcher  { fgl: 1, type: 'hello' }                  once, at start
 //                     { fgl: 1, type: 'table', table }           the table you sit at (null when you leave)
 //                     { fgl: 1, type: 'invite' }                 open the launcher's invite picker
+//                     { fgl: 1, type: 'kicked', playerId }       the host removed someone; a guest's pass ends too
 //   launcher -> game  { fgl: 1, type: 'lobby', tableId, members, invites }
 //                     members: everyone in the family, with their launcher avatar
 //                     invites: friends invited to this table (status sent | later | joined | declined)
 // A friend who accepts an invite opens the game with #join=<table id> in the address.
 // Couch play (Game-Launcher docs/COUCH.md): #watch=<table id> means watch that table from a
 // spectator seat (a friend's Watch button, or a TV); #tv=1 means this is a TV across the room,
-// so the body gets the class tv-mode (big shared board, no controls). Report status 'over' when
+// so the body gets the class tv-mode (big shared board, no controls). #quiet=1 means this phone
+// scanned the TV's code, so it's likely in the same room: don't open the mic or camera until they say they're remote. Report status 'over' when
 // the game ends with you still at the table (starts the "What's next?" vote) and host: true for the host.
 // Same file in every game repo; the launcher side is public/friends.js in Game-Launcher
 // (docs/LAUNCHER_SYNC.md, "Who's at the table").
@@ -76,6 +78,7 @@ function readHash(key: string): string | null {
 joinAsk = readHash('join');
 watchAsk = readHash('watch');
 const tvMode = readHash('tv') === '1';
+const quiet = readHash('quiet') === '1';
 if (tvMode) document.documentElement.classList.add('tv-mode');
 if (tvMode && document.body) document.body.classList.add('tv-mode');
 else if (tvMode) document.addEventListener('DOMContentLoaded', () => document.body.classList.add('tv-mode'));
@@ -92,6 +95,8 @@ export const bridge = {
   takeWatch(): string | null { const w = watchAsk; watchAsk = null; return w; },
   /** True on a paired TV: show the shared board big, no hand, no controls. */
   get isTv() { return tvMode; },
+  /** True on a phone that scanned the TV's code: it's in the room, so stay out of voice until its owner turns something on. */
+  get quiet() { return quiet; },
 
   /** Tell the launcher which table you sit at (null when you leave it). Safe to call on every render. */
   setTable(t: TableReport | null) {
@@ -105,6 +110,8 @@ export const bridge = {
 
   /** Ask the launcher to open its invite picker for your table. */
   openInvite() { post({ type: 'invite' }); },
+  /** The host removed someone from the table. The launcher ends their pass if they were a guest. */
+  kicked(playerId: string) { post({ type: 'kicked', playerId }); },
 
   /** Avatar picture (an <img> src) for a player id from the launcher token. */
   avatar(id: string, name: string, color?: string): string {

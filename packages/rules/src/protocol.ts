@@ -1,6 +1,6 @@
 // What the hub and table rooms send each other (shared by server and client).
 import type { Level } from './content.js';
-import type { Mode, TableSettings, View } from './engine.js';
+import type { Mode, Stroke, TableSettings, View } from './engine.js';
 
 /** Colyseus room metadata for a show table, shown in the hub's Live now list. */
 export interface TableMeta {
@@ -18,7 +18,11 @@ export interface TableMeta {
   progress: string;
 }
 
-export interface SeatInfo { id: string; name: string; bot: boolean; kid: boolean; color: string; connected: boolean; host: boolean; fam: string | null }
+/** Where a player is: in the room with the TV and the others (no mic or camera), or joining from somewhere else. */
+export type Place = 'room' | 'remote';
+
+/** place is null until they've been asked. Only big groups and tables on a TV ask (see asksPlace in the client). */
+export interface SeatInfo { id: string; name: string; bot: boolean; kid: boolean; color: string; connected: boolean; host: boolean; fam: string | null; place: Place | null }
 
 /** Everything a client needs for the table screen. `game` is null in the waiting room. */
 export interface TableView {
@@ -28,7 +32,11 @@ export interface TableView {
   seats: SeatInfo[];
   you: number | null;
   audience: { id: string; name: string }[];
+  /** A TV is showing this table. */
+  tv: boolean;
   youAudience: boolean;
+  /** You came in while a game was on: you can watch it, and you sit down when the next one is set up. */
+  late: boolean;
   host: boolean;
   game: View | null;
   /** Kids prompts forced because a kid account is seated. */
@@ -37,5 +45,8 @@ export interface TableView {
   rankedNote: string;
   now: number;
 }
+
+/** Doodle Dupe gallery: every drawing in it, sent once when the gallery opens (seat number to strokes). */
+export interface GalleryArt { drawings: Record<number, Stroke[]> }
 
 export interface ChatLine { at: number; id: string; name: string; text: string; sys?: boolean }

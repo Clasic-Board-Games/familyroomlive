@@ -1,6 +1,6 @@
 // Stage and controller screens for Doodle Dupe, Camera Charades, Odd One Out, Family Poll, Codeword Crew and Buzz Off!
 // table.ts calls newStage()/newCtrl() for these phases and wires the data-* buttons they render.
-import { CLUE_MAX, LIE_MAX, PENS, type Stroke, type View } from '@llr/rules';
+import { BIG_ACTORS, BIG_DRAWINGS, CLUE_MAX, LIE_MAX, PENS, isBig, oddCount, type Stroke, type View } from '@llr/rules';
 import { esc, fmt } from './ui.js';
 
 export const who = (g: View, seat: number) => {
@@ -8,6 +8,19 @@ export const who = (g: View, seat: number) => {
   return p ? `<span class="who" style="--c:${p.color}">${esc(p.name)}</span>` : '';
 };
 export const chips = (g: View, seats: number[]) => seats.map(s => `<span class="chip" style="--c:${g.players[s]?.color}">${esc(g.players[s]?.name ?? '')}</span>`).join('');
+/** "Sam" or "Sam and Bea" when only a couple are left, else "7 players". */
+export function whoList(g: View, n: number) {
+  const left = g.players.filter(p => !p.bot && !p.done).map(p => esc(p.name));
+  return n <= 2 && left.length === n ? left.join(' and ') : `${n} players`;
+}
+/** Who scored what this round. Twenty chips don't fit on a TV, so a big group shows the best eight. */
+export function gains(g: View, points: number[], note: (seat: number) => string = () => '', none = '') {
+  const all = points.map((p, i) => ({ p, i })).filter(x => x.p);
+  const top = isBig(g.players.length) && all.length > 8 ? [...all].sort((a, b) => b.p - a.p).slice(0, 8) : all;
+  return `<div class="gains">${top.map(x => `<span class="chip" style="--c:${g.players[x.i].color}">${esc(g.players[x.i].name)} +${fmt(x.p)}${note(x.i)}</span>`).join('') || none}${top.length < all.length ? `<span class="muted small">and ${all.length - top.length} more</span>` : ''}</div>`;
+}
+let art: Record<number, Stroke[]> = {};
+export const setGalleryArt = (d: Record<number, Stroke[]>) => { art = d; };
 const pts = (n: number) => (n ? `+${fmt(n)}` : '0');
 
 /** A drawing as SVG (pad coordinates are 0..1000 by 0..750). */
@@ -23,7 +36,14 @@ export function strokesSvg(strokes: Stroke[] | null, cls = 'doodle') {
   return `<svg class="${cls}" viewBox="0 0 1000 750" preserveAspectRatio="xMidYMid meet" role="img" aria-label="A player's drawing">${lines}</svg>`;
 }
 
-export function introHow(game: string): string {
+export function introHow(game: string, people = 0): string {
+  if (isBig(people)) switch (game) {
+    case 'odd': if (oddCount(people) > 1) return `Everyone gets the same secret word except ${oddCount(people)} people, who share a close one. Give one-word clues, then vote for all ${oddCount(people)}. Nobody knows if they’re an odd one!`; break;
+    case 'poll': return 'Answer a yes-or-no question in secret, then guess how many people at the table said yes. The closer you are, the more you score.';
+    case 'doodle': return `Everyone draws a secret prompt. ${BIG_DRAWINGS} drawings get fake titles and a hunt for the real one. The rest go to the gallery, where you pick your favorites.`;
+    case 'charades': return `Two crews, ${BIG_ACTORS} actors each. Actors act it out in the room, or on camera if they’re somewhere else: no talking! Everyone types guesses, and the more of the actor’s crew that gets it, the more that crew scores.`;
+    case 'codeword': return 'Two crews, 25 words. Each clue-giver gives a one-word clue and a number. Talk it over and vote on your phones: a word turns over when more than half the crew picks it. Never touch the trap!';
+  }
   switch (game) {
     case 'odd': return 'Everyone gets the same secret word except one person, who gets a close one. Give one-word clues, then vote out the odd one. Nobody knows if they’re the odd one!';
     case 'poll': return 'Answer a yes-or-no question in secret, then guess how many people at the table said yes. Nobody ever sees your own answer.';
@@ -42,9 +62,10 @@ function cwGrid(g: View, tap: boolean): string {
   const c = g.codeword!;
   return `<div class="cwgrid">${c.grid.map((card, i) => {
     const own = card.owner;
+    const n = c.crew?.votes[i] ?? 0;
     const cls = own == null ? '' : own === 3 ? ' trap' : own === 2 ? ' plain' : ` crew${own}`;
-    const inner = `<span class="w">${esc(card.w)}</span>${card.up && card.by != null ? `<span class="by">${esc(g.players[card.by]?.name ?? '')}</span>` : ''}${own === 3 && !card.up ? '<span class="by">trap</span>' : ''}`;
-    return tap && !card.up ? `<button class="cwcard${cls}" data-cwtap="${i}">${inner}</button>` : `<div class="cwcard${cls}${card.up ? ' up' : ''}">${inner}</div>`;
+    const inner = `<span class="w">${esc(card.w)}</span>${card.up && card.by != null ? `<span class="by">${esc(g.players[card.by]?.name ?? '')}</span>` : ''}${own === 3 && !card.up ? '<span class="by">trap</span>' : ''}${n && !card.up ? `<span class="cwv">${n} of ${c.crew!.needs}</span>` : ''}`;
+    return tap && !card.up ? `<button class="cwcard${cls}${c.crew?.mine === i ? ' mine' : ''}" data-cwtap="${i}">${inner}</button>` : `<div class="cwcard${cls}${card.up ? ' up' : ''}">${inner}</div>`;
   }).join('')}</div>`;
 }
 function cwSide(g: View): string {
@@ -52,6 +73,19 @@ function cwSide(g: View): string {
   const team = (t: 0 | 1) => `<div class="cwteam${c.turn === t && c.winner == null ? ' on' : ''}" style="--c:${CREW[t].color}"><b>${CREW[t].name}</b><span class="cwscore">${c.found[t]} / ${c.need[t]}</span>
     <div class="cwppl">${g.players.map((p, i) => (c.team[i] === t ? `<span class="chip" style="--c:${CREW[t].color}">${esc(p.name)}${c.givers[t] === i ? ' · clues' : ''}</span>` : '')).join('')}</div></div>`;
   return `<div class="cwside">${team(0)}${team(1)}${c.log.length ? `<div class="cwlog">${c.log.slice().reverse().map(l => `<div><span class="dot" style="background:${CREW[l.team].color}"></span><b>${esc(l.text)}</b> ${l.n} · found ${l.got}</div>`).join('')}</div>` : ''}</div>`;
+}
+
+/** Odd One Out with two or three odd ones: who the table voted out, then who they were. */
+function oddCrowd(g: View, head: string, votes: (seat: number) => number[]): string {
+  const o = g.odd!, r = o.reveal!, stealing = g.phase === 'steal';
+  const card = (seat: number, tag: string, cls: string) => `<div class="ocard ${cls}" style="--c:${g.players[seat].color}"><b>${esc(g.players[seat].name)}</b><span class="otag">${tag}</span><span class="muted small">${votes(seat).length} ${votes(seat).length === 1 ? 'vote' : 'votes'}</span></div>`;
+  const cards = [
+    ...r.accused.map(x => (r.caught.includes(x) ? card(x, stealing ? 'Caught! Guessing the word…' : r.stole.includes(x) ? `Caught, but stole it: “${esc(r.steals[x])}”` : r.steals[x] ? `Caught! Guessed “${esc(r.steals[x])}”` : 'Caught!', r.stole.includes(x) ? 'escaped' : 'caught') : card(x, 'Had the same word as everyone', 'wrong'))),
+    ...(stealing ? [] : r.odds.filter(x => !r.caught.includes(x)).map(x => card(x, 'Escaped!', 'escaped'))),
+  ];
+  return `${head}<div><h2 class="center">${stealing ? `The table caught ${r.caught.length} of ${o.count}` : `${r.caught.length} of ${o.count} caught`}</h2><div class="ocards">${cards.join('') || '<p class="muted">It’s a tie! Nobody was voted out.</p>'}</div>
+    <div class="owords"><div class="mainword"><span>The odd ones had</span><b>${esc(r.oddWord)}</b></div>${r.main ? `<div class="mainword"><span>Everyone else had</span><b>${esc(r.main)}</b></div>` : ''}</div>
+    ${stealing ? '' : gains(g, r.points)}</div>`;
 }
 
 /* ------------------------------------------------------------------ stage */
@@ -66,7 +100,7 @@ export function newStage(g: View, head: string, meId: string | null): string | n
         ? `<div class="cwbanner" style="--c:${CREW[c.winner ?? 0].color}">${CREW[c.winner ?? 0].name} wins! <span>${c.reason === 'trap' ? 'The other crew touched the trap.' : c.reason === 'time' ? 'Out of turns: fewer words left.' : 'Every word found.'}</span></div>`
         : g.phase === 'cwClue'
           ? `<div class="cwbanner" style="--c:${CREW[t].color}">${esc(g.players[c.givers[t]].name)} is thinking of a clue for ${CREW[t].name}…</div>`
-          : `<div class="cwbanner" style="--c:${CREW[t].color}">Clue: <b>${esc(c.clue?.text ?? '')}</b> ${c.clue?.n ?? ''} <span>${CREW[t].name} · ${c.left} ${c.left === 1 ? 'guess' : 'guesses'} left</span></div>`;
+          : `<div class="cwbanner" style="--c:${CREW[t].color}">Clue: <b>${esc(c.clue?.text ?? '')}</b> ${c.clue?.n ?? ''} <span>${CREW[t].name} · ${c.left} ${c.left === 1 ? 'guess' : 'guesses'} left${c.crew ? ` · a word needs ${c.crew.needs} votes` : ''}</span></div>`;
       return `<div class="shead"><span class="kicker">${esc(g.segment.label)}</span><span class="step">${crewChip(0)} vs ${crewChip(1)}</span></div>
         ${status}<div class="cwwrap">${cwGrid(g, false)}${cwSide(g)}</div>`;
     }
@@ -79,28 +113,30 @@ export function newStage(g: View, head: string, meId: string | null): string | n
       return `<div class="shead"><span class="kicker">${esc(g.segment.label)}</span><span class="step">${g.segment.mult > 1 ? `Points ×${g.segment.mult} · ` : ''}${r ? 'The answer' : `${b.answered} of ${g.players.length} buzzed in`}</span></div>
         <div class="buzzq"><div class="prompt big">${esc(b.q)}</div>
         <div class="buzzopts">${b.choices.map((c, i) => `<div class="buzzopt${r ? (i === r.right ? ' right' : ' wrong') : ''}"><span class="n">${letters[i]}</span><span class="txt">${esc(c)}</span>${r ? `<span class="votes">${chips(g, pickers(i))}</span>` : ''}</div>`).join('')}</div>
-        ${r ? `<div class="gains">${r.points.map((p, i) => (p ? `<span class="chip" style="--c:${g.players[i].color}">${esc(g.players[i].name)} ${pts(p)}${r.first === i ? ' · fastest!' : ''}</span>` : '')).join('') || '<span class="muted">Nobody got it!</span>'}</div>`
+        ${r ? gains(g, r.points, i => (r.first === i ? ' · fastest!' : ''), '<span class="muted">Nobody got it!</span>')
           : `<div class="dones">${g.players.map(p => `<span class="done${p.done ? ' y' : ''}" style="--c:${p.color}">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`).join('')}</div>`}</div>`;
     }
     case 'clue':
     case 'oddVote': {
       const o = g.odd!;
       const vote = g.phase === 'oddVote';
-      return `${head}<div class="odd"><div class="oddtop"><span class="pill dark">Category: ${esc(o.cat)}</span><span class="muted">${vote ? 'Vote for the odd one out' : `Clue ${o.clueN + 1} of 2: one word each`}</span></div>
+      return `${head}<div class="odd"><div class="oddtop"><span class="pill dark">Category: ${esc(o.cat)}</span><span class="muted">${vote ? (o.count > 1 ? `Vote for the ${o.count} odd ones out` : 'Vote for the odd one out') : `Clue ${o.clueN + 1} of 2: one word each`}</span></div>
         <div class="cluegrid">${g.players.map((p, i) => `<div class="cluecard${p.done ? ' done' : ''}" style="--c:${p.color}"><b>${esc(p.name)}</b><div class="cl">${(o.clues[i] ?? []).map(c => (c ? `<span>${esc(c)}</span>` : '')).join('') || '<em>Thinking…</em>'}</div>${p.done ? '<i class="tick">✓</i>' : ''}</div>`).join('')}</div>
-        <p class="muted">${vote ? 'Most votes is out. A tie means the odd one escapes.' : 'Prove you know the word without giving it away. The odd one out has to bluff.'}</p></div>`;
+        <p class="muted">${vote ? (o.count > 1 ? `The ${o.count} with the most votes are out. A tie for the last place saves everyone in it.` : 'Most votes is out. A tie means the odd one escapes.') : 'Prove you know the word without giving it away. The odd one out has to bluff.'}</p></div>`;
     }
     case 'steal':
     case 'oddReveal': {
       const o = g.odd!, r = o.reveal!;
-      const votes = (seat: number) => r.votes.map((v, i) => (v === seat ? i : -1)).filter(i => i >= 0);
-      const accused = r.accused != null ? `<div class="accused" style="--c:${g.players[r.accused].color}"><span>The table voted out</span><b>${esc(g.players[r.accused].name)}</b><div class="votes">${chips(g, votes(r.accused))}</div></div>` : '<div class="accused"><span>It’s a tie!</span><b>Nobody voted out</b></div>';
+      const votes = (seat: number) => r.votes.map((v, i) => (v.includes(seat) ? i : -1)).filter(i => i >= 0);
+      if (o.count > 1) return oddCrowd(g, head, votes);
+      const out = r.accused[0], odd = g.players[(r.odds[0] ?? out)!], steal = r.steals[r.odds[0]];
+      const accused = out != null ? `<div class="accused" style="--c:${g.players[out].color}"><span>The table voted out</span><b>${esc(g.players[out].name)}</b><div class="votes">${chips(g, votes(out))}</div></div>` : '<div class="accused"><span>It’s a tie!</span><b>Nobody voted out</b></div>';
       let verdict: string;
-      if (g.phase === 'steal') verdict = `<div class="verdict good">Caught! ${esc(g.players[r.odd].name)} had “${esc(r.oddWord)}”.</div><div class="verdict wait">${esc(g.players[r.odd].name)} gets one guess at the table’s word to steal the round…</div>`;
-      else if (r.caught) verdict = `<div class="verdict good">Caught! ${esc(g.players[r.odd].name)} had “${esc(r.oddWord)}”.</div>${r.stole ? `<div class="verdict steal">Stolen! They guessed “${esc(r.steal ?? '')}”.</div>` : `<div class="verdict">${r.steal ? `Their guess “${esc(r.steal)}” missed.` : 'No steal.'}</div>`}`;
-      else verdict = `<div class="verdict steal">${esc(g.players[r.odd].name)} escaped! They had “${esc(r.oddWord)}”.</div>`;
-      const gains = g.phase === 'oddReveal' ? `<div class="gains">${r.points.map((p, i) => (p ? `<span class="chip" style="--c:${g.players[i].color}">${esc(g.players[i].name)} ${pts(p)}</span>` : '')).join('')}</div>` : '';
-      return `${head}<div><div class="oddrev"><div>${accused}</div><div class="col">${verdict}${r.main ? `<div class="mainword"><span>Everyone else had</span><b>${esc(r.main)}</b></div>` : ''}</div></div>${gains}</div>`;
+      if (g.phase === 'steal') verdict = `<div class="verdict good">Caught! ${esc(odd.name)} had “${esc(r.oddWord)}”.</div><div class="verdict wait">${esc(odd.name)} gets one guess at the table’s word to steal the round…</div>`;
+      else if (r.caught.length) verdict = `<div class="verdict good">Caught! ${esc(odd.name)} had “${esc(r.oddWord)}”.</div>${r.stole.length ? `<div class="verdict steal">Stolen! They guessed “${esc(steal ?? '')}”.</div>` : `<div class="verdict">${steal ? `Their guess “${esc(steal)}” missed.` : 'No steal.'}</div>`}`;
+      else verdict = `<div class="verdict steal">${esc(odd.name)} escaped! They had “${esc(r.oddWord)}”.</div>`;
+      const won = g.phase === 'oddReveal' ? gains(g, r.points) : '';
+      return `${head}<div><div class="oddrev"><div>${accused}</div><div class="col">${verdict}${r.main ? `<div class="mainword"><span>Everyone else had</span><b>${esc(r.main)}</b></div>` : ''}</div></div>${won}</div>`;
     }
     case 'poll': {
       const q = g.poll!;
@@ -113,7 +149,7 @@ export function newStage(g: View, head: string, meId: string | null): string | n
       const cells = Array.from({ length: q.n + 1 }, (_, v) => `<div class="pcell"><div class="pg">${r.guesses.map((x, i) => (x === v ? `<span class="chip" style="--c:${g.players[i].color}">${esc(g.players[i].name)}</span>` : '')).join('')}</div><div class="pn${v === r.count ? ' hit' : ''}">${v}</div></div>`).join('');
       return `${head}<div class="pollrev"><div class="pq2">${esc(q.question)}</div><div class="bigcount"><b>${r.count}</b><span>of ${r.total} said yes</span></div>
         <div class="pline">${cells}</div>
-        <div class="gains">${r.points.map((p, i) => (p ? `<span class="chip" style="--c:${g.players[i].color}">${esc(g.players[i].name)} ${pts(p)}${p >= 1000 ? ' · exact!' : ''}</span>` : '')).join('')}</div></div>`;
+        ${gains(g, r.points, i => (r.guesses[i] === r.count ? ' · exact!' : ''))}</div>`;
     }
     case 'draw': {
       const n = g.players.filter(p => !p.bot).length, done = g.players.filter(p => !p.bot && p.done).length;
@@ -128,23 +164,33 @@ export function newStage(g: View, head: string, meId: string | null): string | n
       const side = g.phase === 'title'
         ? `<div class="dside"><h2>What is this?</h2><p class="muted">Write a fake title that could fool everyone. ${esc(by?.name ?? '')} knows the real one.</p><div class="dones">${g.players.map((p, i) => (i === d.artist ? '' : `<span class="done${p.done ? ' y' : ''}" style="--c:${p.color}">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`)).join('')}</div></div>`
         : g.phase === 'titlePick'
-          ? `<div class="dside"><h2>Which title is real?</h2><div class="opts col">${d.options.map((o, i) => `<div class="opt${d.pick === i ? ' on' : ''}">${esc(o.text)}</div>`).join('')}</div></div>`
+          ? `<div class="dside"><h2>Which title is real?</h2><div class="opts col">${d.dealt ? `<p class="muted">Everyone has the real title and a few of the fakes on their phone. ${g.waiting ? `Waiting on ${whoList(g, g.waiting)}…` : 'All in!'}</p>` : d.options.map(o => `<div class="opt${d.pick === o.key ? ' on' : ''}">${esc(o.text)}</div>`).join('')}</div></div>`
           : `<div class="dside"><div class="frev2 col">${(d.reveal ?? []).map(o => `<div class="opt ${o.truth ? 'truth' : 'lie'}"><div class="txt">${esc(o.text)}</div><div class="by">${o.truth ? '<b class="pill good">THE REAL TITLE</b>' : o.house ? '<em class="pill">House fake</em>' : `Fake by ${o.by.map(b => who(g, b)).join(' & ')}`}</div><div class="votes">${o.pickers.length ? chips(g, o.pickers) : ''}${o.aud ? `<span class="chip aud">+${o.aud} audience</span>` : ''}</div></div>`).join('')}</div>
-            ${d.points ? `<div class="gains">${d.points.map((p, i) => (p ? `<span class="chip" style="--c:${g.players[i].color}">${esc(g.players[i].name)} ${pts(p)}</span>` : '')).join('')}</div>` : ''}</div>`;
+            ${d.more ? `<p class="muted small">${d.more} more ${d.more === 1 ? 'fake' : 'fakes'} fooled someone too.</p>` : ''}${d.points ? gains(g, d.points) : ''}</div>`;
       return `<div class="shead"><span class="kicker">${esc(g.segment.label)}</span><span class="step">Drawing ${d.n} of ${d.of} · by ${esc(by?.name ?? '')}</span></div>
         <div class="dgrid"><div class="dpaper">${strokesSvg(d.drawing)}</div>${side}</div>`;
+    }
+    case 'gallery':
+    case 'galleryReveal': {
+      const gal = g.doodle!.gallery!;
+      const order = gal.seats.map((seat, i) => ({ seat, i, n: gal.votes?.[i] ?? 0 }));
+      if (gal.votes) order.sort((a, b) => b.n - a.n);
+      const best = Math.max(1, ...order.map(x => x.n));
+      return `${head}<div class="gallery"><h2>${gal.votes ? 'The table’s favorites' : 'The gallery'}</h2><p class="muted">${gal.votes ? 'Each pick is worth 100 points.' : `Pick up to 3 favorites on your phone. ${g.waiting ? `Waiting on ${whoList(g, g.waiting)}…` : 'All in!'}`}</p>
+        <div class="ggrid">${order.map(x => `<div class="gcard${gal.votes && x.n === best ? ' win' : ''}" style="--c:${g.players[x.seat].color}">${strokesSvg(art[x.seat] ?? null)}<span class="gcap">${who(g, x.seat)}${gal.votes ? `<b>${x.n} ${x.n === 1 ? 'pick' : 'picks'}</b>` : ''}</span></div>`).join('')}</div></div>`;
     }
     case 'act':
     case 'actReveal': {
       const c = g.charades!;
       const actor = g.players[c.actor];
-      const got = c.got.map(x => `<span class="chip" style="--c:${g.players[x.seat].color}">${esc(g.players[x.seat].name)} · ${(x.ms / 1000).toFixed(0)}s · +${fmt(x.pts)}</span>`).join('');
+      const crew = c.team ? CREW[c.team[c.actor]] : null;
+      const got = (crew && c.got.length > 10 ? c.got.slice(0, 10) : c.got).map(x => `<span class="chip" style="--c:${g.players[x.seat].color}">${esc(g.players[x.seat].name)} · ${(x.ms / 1000).toFixed(0)}s · +${fmt(x.pts)}</span>`).join('') + (crew && c.got.length > 10 ? `<span class="muted">and ${c.got.length - 10} more</span>` : '');
       if (g.phase === 'actReveal') {
         return `<div class="shead"><span class="kicker">${esc(g.segment.label)}</span><span class="step">Turn ${c.n} of ${c.of}</span></div>
           <div class="actrev"><span class="muted">${esc(actor.name)} was acting out</span><div class="prompt big">${esc(c.reveal?.word ?? '')}</div>
-          <div class="gains">${got || '<span class="muted">Nobody got it this time!</span>'}</div><p><b>${esc(actor.name)} +${fmt(c.reveal?.actorPts ?? 0)}</b> for ${c.got.length} ${c.got.length === 1 ? 'guess' : 'guesses'}</p></div>`;
+          <div class="gains">${got || '<span class="muted">Nobody got it this time!</span>'}</div><p><b>${esc(actor.name)} +${fmt(c.reveal?.actorPts ?? 0)}</b> for ${c.got.length} ${c.got.length === 1 ? 'guess' : 'guesses'}${crew ? ` · everyone else on ${crew.name} +${fmt(c.reveal?.crewPts ?? 0)}` : ''}</p></div>`;
       }
-      return `<div class="shead"><span class="kicker">${esc(g.segment.label)} · Turn ${c.n} of ${c.of}</span><span class="step">No talking, no mouthing words</span></div>
+      return `<div class="shead"><span class="kicker">${esc(g.segment.label)} · Turn ${c.n} of ${c.of}</span><span class="step">${crew ? `<span class="chip" style="--c:${crew.color}">${crew.name}</span> · ${c.got.length} of ${g.players.length - 1} got it · ` : ''}No talking, no mouthing words</span></div>
         <div class="spotwrap"><div class="spot" id="spotSlot"></div><span class="spotlbl"><i></i>${esc(actor.name)} is acting${c.actor === g.you ? ' (you!)' : ''}</span><span class="spothint">${esc(c.cat)} · ${c.words} ${c.words === 1 ? 'word' : 'words'}</span></div>
         <div class="gotrow"><span class="muted">Got it:</span>${got || '<span class="muted">nobody yet</span>'}</div>`;
     }
@@ -174,8 +220,8 @@ export function newCtrl(g: View, opts: { audience: boolean; pad: Pad; wrap: (s: 
       const c = g.codeword!;
       const mine = c.myTeam === c.turn && !c.amGiver && g.you != null;
       if (!mine) return wrap(`<p class="ask">${c.amGiver && c.givers[c.turn] === g.you ? 'Your crew is guessing. No hints now!' : `${CREW[c.turn].name} is guessing.`} Clue: <b>${esc(c.clue?.text ?? '')} ${c.clue?.n ?? ''}</b></p>${cwGrid(g, false)}`);
-      return `<div class="cbody"><p class="ask">Clue: <b>${esc(c.clue?.text ?? '')} ${c.clue?.n ?? ''}</b> <span class="muted">· ${c.left} ${c.left === 1 ? 'guess' : 'guesses'} left · tap a word</span></p>
-        ${cwGrid(g, true)}<div class="row center"><button class="btn ghost" data-cwpass>End our turn</button></div></div>`;
+      return `<div class="cbody"><p class="ask">Clue: <b>${esc(c.clue?.text ?? '')} ${c.clue?.n ?? ''}</b> <span class="muted">· ${c.left} ${c.left === 1 ? 'guess' : 'guesses'} left · ${c.crew ? `a word needs ${c.crew.needs} votes, tap yours` : 'tap a word'}</span></p>
+        ${cwGrid(g, true)}<div class="row center"><button class="btn ${c.crew?.mine === -1 ? 'teal' : 'ghost'}" data-cwpass>${c.crew ? `Vote to end our turn${c.crew.pass ? ` (${c.crew.pass} of ${c.crew.needs})` : ''}` : 'End our turn'}</button></div></div>`;
     }
     case 'cwEnd': {
       const c = g.codeword!;
@@ -202,12 +248,13 @@ export function newCtrl(g: View, opts: { audience: boolean; pad: Pad; wrap: (s: 
     case 'oddVote': {
       const o = g.odd!;
       if (g.you == null) return msg('The players are voting.', 'Who do you think is the odd one out?');
-      return wrap(`<p class="ask">Who is the odd one out? <span class="muted">Your word: ${esc(o.word ?? '')}</span></p><div class="fbtns">${g.players.map((p, i) => (i === g.you ? '' : `<button class="fbtn${o.myVote === i ? ' on' : ''}" data-accuse="${i}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)} <em>${(o.clues[i] ?? []).filter(Boolean).map(c => esc(c!)).join(', ')}</em></button>`)).join('')}</div>`);
+      return wrap(`<p class="ask">${o.count > 1 ? `Pick the ${o.count} odd ones out (${o.myVotes.length} of ${o.count})` : 'Who is the odd one out?'} <span class="muted">Your word: ${esc(o.word ?? '')}</span></p><div class="fbtns">${g.players.map((p, i) => (i === g.you ? '' : `<button class="fbtn${o.myVotes.includes(i) ? ' on' : ''}" data-accuse="${i}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)} <em>${(o.clues[i] ?? []).filter(Boolean).map(c => esc(c!)).join(', ')}</em></button>`)).join('')}</div>`);
     }
     case 'steal': {
       const o = g.odd!;
-      if (o.amOdd) return wrap(`<p class="ask">You were the odd one! Your word was “${esc(o.reveal?.oddWord ?? '')}”.</p>${pad(`s${g.si}`, 'Guess the word everyone else had to steal the round', '', false, 30, 'steal', 'Their word was…')}`);
-      return msg(`${esc(g.players[o.reveal!.odd].name)} is guessing your word…`, 'If they get it, they steal the round.');
+      if (o.amOdd) return wrap(`<p class="ask">You were ${o.count > 1 ? 'an' : 'the'} odd one! Your word was “${esc(o.reveal?.oddWord ?? '')}”.</p>${pad(`s${g.si}`, 'Guess the word everyone else had to steal the round', o.mySteal ?? '', false, 30, 'steal', 'Their word was…')}`);
+      const names = o.reveal!.caught.map(i => esc(g.players[i].name)).join(' and ');
+      return msg(`${names} ${o.reveal!.caught.length > 1 ? 'are' : 'is'} guessing your word…`, 'If they get it, they steal the round.');
     }
     case 'oddReveal': {
       const o = g.odd!;
@@ -216,7 +263,8 @@ export function newCtrl(g: View, opts: { audience: boolean; pad: Pad; wrap: (s: 
     case 'poll': {
       const q = g.poll!;
       if (g.you == null) return msg('The players are answering.', 'Make your own guess in your head!');
-      const nums = Array.from({ length: q.n + 1 }, (_, v) => `<button class="nbtn${q.guess === v ? ' on' : ''}" data-guessn="${v}">${v}</button>`).join('');
+      const start = q.guess ?? Math.round(q.n / 2);
+      const nums = isBig(q.n) ? `<div class="gslide"><output id="guessOut">${start}</output><input type="range" min="0" max="${q.n}" value="${start}" data-guessr aria-label="How many said yes"><span class="muted small">${q.guess == null ? 'Slide to your guess, or' : `Your guess is ${q.guess}.`}</span>${q.guess == null ? `<button class="btn ghost small" data-guessn="${start}">Guess ${start}</button>` : ''}</div>` : Array.from({ length: q.n + 1 }, (_, v) => `<button class="nbtn${q.guess === v ? ' on' : ''}" data-guessn="${v}">${v}</button>`).join('');
       return wrap(`<div class="pollctl"><div><p class="ask">1. Your answer <span class="muted">(secret)</span></p><div class="yn"><button class="ynb${q.yes === true ? ' on' : ''}" data-yes="1">Yes</button><button class="ynb${q.yes === false ? ' on' : ''}" data-yes="0">No</button></div></div>
         <div><p class="ask">2. How many of the ${q.n} said yes?</p><div class="nums">${nums}</div></div></div>`);
     }
@@ -226,7 +274,7 @@ export function newCtrl(g: View, opts: { audience: boolean; pad: Pad; wrap: (s: 
     }
     case 'draw': {
       const d = g.doodle!;
-      if (!d.prompt) return msg('The players are drawing.', 'You’ll write fake titles for their drawings next.');
+      if (!d.prompt) return msg('The players are drawing.', 'Fake titles come next.');
       return `<div class="cbody"><div class="drawhead"><span class="lbl">Your secret prompt</span><b>${esc(d.prompt)}</b><span class="muted small">No words or letters in your drawing</span></div>
         <div class="drawpad" id="drawPad" data-prompt="${esc(d.prompt)}"><canvas></canvas><div class="dtools">
         <div class="pens">${PENS.map((c, i) => `<button class="pen" data-pen="${i}" style="background:${c}" aria-label="${i === 7 ? 'Eraser' : 'Pen colour'}"></button>`).join('')}</div>
@@ -243,17 +291,24 @@ export function newCtrl(g: View, opts: { audience: boolean; pad: Pad; wrap: (s: 
     case 'titlePick': {
       const d = g.doodle!;
       if (d.artist === g.you) return msg('Everyone is hunting for your real title.', 'Fingers crossed!');
-      return wrap(`<p class="ask">Which title is real?</p><div class="fbtns">${d.options.map((o, i) => `<button class="fbtn${d.pick === i ? ' on' : ''}" data-tpick="${i}" ${o.mine ? 'disabled' : ''}>${esc(o.text)}${o.mine ? ' <em>(your fake)</em>' : ''}</button>`).join('')}</div>`);
+      return wrap(`<p class="ask">Which title is real?</p><div class="fbtns">${d.options.map(o => `<button class="fbtn${d.pick === o.key ? ' on' : ''}" data-tpick="${o.key}" ${o.mine ? 'disabled' : ''}>${esc(o.text)}${o.mine ? ' <em>(your fake)</em>' : ''}</button>`).join('')}</div>`);
     }
     case 'titleReveal': {
       const d = g.doodle!;
-      return msg(me ? `You got ${pts(d.points?.[g.you!] ?? 0)}` : 'The real title is out', d.n < d.of ? 'Next drawing coming up.' : 'Scores next.');
+      return msg(me ? `You got ${pts(d.points?.[g.you!] ?? 0)}` : 'The real title is out', d.n < d.of ? 'Next drawing coming up.' : isBig(g.players.length) ? 'The gallery is next.' : 'Scores next.');
     }
+    case 'gallery': {
+      const d = g.doodle!, gal = d.gallery!;
+      if (g.you == null) return msg('The players are picking favorites.', 'Which one is yours?');
+      return wrap(`<p class="ask">Pick up to 3 favorites <span class="muted">(${gal.favs.length} of 3)</span></p><div class="ggrid pick">${gal.seats.map(x => `<button class="gcard${gal.favs.includes(x) ? ' on' : ''}" style="--c:${g.players[x].color}" data-fav="${x}" ${x === g.you ? 'disabled' : ''}>${strokesSvg(art[x] ?? null)}<span class="gcap">${esc(g.players[x].name)}${x === g.you ? ' (yours)' : ''}</span></button>`).join('')}</div>`);
+    }
+    case 'galleryReveal':
+      return msg(me ? `You got ${pts(g.doodle!.points?.[g.you!] ?? 0)}` : 'The favorites are in', 'Scores next.');
     case 'act': {
       const c = g.charades!;
       if (c.actor === g.you) {
-        return wrap(`<div class="actbox"><span class="lbl">You’re acting · only you can see this</span><b>${esc(c.word ?? '')}</b><span class="muted small">${esc(c.cat)} · ${c.words} ${c.words === 1 ? 'word' : 'words'} · step back so they can see your arms</span>
-          <div class="row center"><button class="btn ghost" data-skipword ${c.skips <= 0 || c.got.length ? 'disabled' : ''}>Skip word (${c.skips} left)</button><span class="muted">${c.got.length} of ${g.players.length - 1} got it</span></div></div>`);
+        return wrap(`<div class="actbox"><span class="lbl">You’re acting · only you can see this</span><b>${esc(c.word ?? '')}</b><span class="muted small">${esc(c.cat)} · ${c.words} ${c.words === 1 ? 'word' : 'words'} · ${c.team ? 'stand up where the room can see you' : 'step back so they can see your arms'}</span>
+          <div class="row center"><button class="btn ghost" data-skipword ${c.skips <= 0 || c.got.length ? 'disabled' : ''}>Skip this word (${c.skips} left)</button>${c.team ? `<button class="btn teal" data-allgot ${c.got.length ? '' : 'disabled'}>Everyone’s got it</button>` : ''}<span class="muted">${c.got.length} of ${g.players.length - 1} got it</span></div></div>`);
       }
       if (g.you == null) return msg(`${esc(g.players[c.actor].name)} is acting.`, 'Only players can guess. Shout along at home!');
       if (c.iGot) return msg(`You got it! +${fmt(c.got.find(x => x.seat === g.you)?.pts ?? 0)}`, 'Don’t give it away in chat. Waiting for the others…');
