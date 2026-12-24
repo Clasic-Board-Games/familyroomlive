@@ -15,7 +15,7 @@ const JWT_SECRET = new TextEncoder().encode(process.env.LAUNCHER_JWT_SECRET ?? '
 const RESULT_SECRET = process.env.LAUNCHER_RESULT_SECRET ?? 'dev-result-secret';
 const AUDIENCE = 'living-room-live';
 const ISSUER = 'llr-dev-launcher';
-const LADDERS = ['quip-clash', 'fake-out', 'night'];
+const LADDERS = ['quip-clash', 'fake-out', 'piggy-panic', 'night'];
 const FILE = path.resolve(process.env.DATA_FILE ?? './data/launcher.json');
 
 interface Ladder { rating: number; games: number; wins: number; losses: number }

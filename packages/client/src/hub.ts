@@ -1,5 +1,5 @@
 import type { Room } from 'colyseus.js';
-import { DEFAULT_SETTINGS, GAME_INFO, LEVEL_LABEL, MODE_INFO, MODES, RANKED_MIN_HUMANS, rankable, type Level, type Mode, type TableMeta, type TableSettings } from '@llr/rules';
+import { DEFAULT_SETTINGS, GAME_INFO, LEVEL_LABEL, MODE_INFO, MODES, PIGGY_ROUNDS, RANKED_MIN_HUMANS, rankable, type Level, type Mode, type TableMeta, type TableSettings } from '@llr/rules';
 import type { Me } from './auth.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
@@ -26,6 +26,7 @@ const TILES: { key: string; name: string; blurb: string; color: string; icon: st
   { key: 'poll', name: 'Family Poll', blurb: 'Answer yes or no in secret, then guess how many said yes.', color: '#F472B6', icon: '📊', mode: 'poll', ladder: 'family-poll' },
   { key: 'codeword', name: 'Codeword Crew', blurb: 'Two crews, one-word clues. Find your words, dodge the trap.', color: '#FF6B57', icon: '🔤', mode: 'codeword' },
   { key: 'buzz', name: 'Buzz Off!', blurb: 'Trivia on the big screen. Your phone is the buzzer.', color: '#E11D48', icon: '🔔', mode: 'buzz' },
+  { key: 'piggy', name: 'Piggy Panic', blurb: 'Feed the pig, bank the pot, don’t get caught by a 7.', color: '#FB93B9', icon: '🐷', mode: 'piggy', ladder: 'piggy-panic' },
 ];
 
 export async function enter(m: Me) {
@@ -144,7 +145,8 @@ export function hostSheet(mode: Mode) {
     <label class="fl">Table name<input id="hName" maxlength="28" value="${esc(s.name)}"></label>
     <div class="fl">Show${seg('mode', MODES.map(k => [k, modeLabel(k)] as [string, string]), s.mode).replace('class="seg"', 'class="seg wrap"')}</div>
     <p class="muted small" id="hModeNote"></p>
-    <div class="fl">Prompts${seg('level', isKid ? levels.slice(0, 1) : levels, s.level)}</div>
+    <div class="fl" id="hRounds">Rounds${seg('rounds', PIGGY_ROUNDS.map(n => [String(n), String(n)] as [string, string]), String(s.rounds))}</div>
+    <div class="fl" id="hLevel">Prompts${seg('level', isKid ? levels.slice(0, 1) : levels, s.level)}</div>
     <div class="row2">
       <div class="fl" id="hRanked">Play${seg('ranked', [['1', 'Ranked'], ['0', 'Casual']], '1')}</div>
       <div class="fl">Who can join${seg('open', [['1', 'Friends can join'], ['0', 'Invite only']], '1')}</div>
@@ -155,7 +157,9 @@ export function hostSheet(mode: Mode) {
   const note = () => {
     $('#hModeNote', m.el).textContent = s.mode === 'show'
       ? 'Two rounds of Quip Clash, two of Fake Out, then the Quip Clash finale. About 20 minutes.'
-      : `${GAME_INFO[s.mode].blurb} About 10 minutes.`;
+      : `${GAME_INFO[s.mode].blurb} About ${s.mode === 'piggy' ? Math.round(s.rounds * 1.1) : 10} minutes.`;
+    $('#hRounds', m.el).hidden = s.mode !== 'piggy';
+    $('#hLevel', m.el).hidden = s.mode === 'piggy';
     const casual = !rankable(s.mode);
     $('#hRanked', m.el).hidden = casual;
     s.ranked = !casual && ($('#hRanked button.on', m.el) as HTMLElement | null)?.dataset.v === '1';
@@ -165,7 +169,7 @@ export function hostSheet(mode: Mode) {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     $$('button', g).forEach(x => x.classList.toggle('on', x === b));
     const k = g.dataset.k!, v = b.dataset.v!;
-    if (k === 'ranked' || k === 'open') (s as any)[k] = v === '1'; else (s as any)[k] = v;
+    if (k === 'ranked' || k === 'open') (s as any)[k] = v === '1'; else if (k === 'rounds') s.rounds = Number(v); else (s as any)[k] = v;
     note();
   }));
   $('#hGo', m.el).onclick = () => {

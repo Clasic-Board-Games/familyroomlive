@@ -8,9 +8,9 @@ import { CHARADES, DOODLES, PAIRS, POLLS, type CharadeWord, type DoodlePrompt, t
 import { BUZZ, CODEWORDS, type BuzzQ, type CodeWord } from './content3.js';
 import { blocked, tidy } from './filter.js';
 
-export type GameKey = 'quip' | 'fake' | 'odd' | 'poll' | 'doodle' | 'charades' | 'codeword' | 'buzz';
+export type GameKey = 'quip' | 'fake' | 'odd' | 'poll' | 'doodle' | 'charades' | 'codeword' | 'buzz' | 'piggy';
 export type Mode = GameKey | 'show';
-export const MODES: Mode[] = ['quip', 'fake', 'doodle', 'charades', 'odd', 'poll', 'codeword', 'buzz', 'show'];
+export const MODES: Mode[] = ['quip', 'fake', 'doodle', 'charades', 'odd', 'poll', 'codeword', 'buzz', 'piggy', 'show'];
 export type Timers = 'normal' | 'relaxed';
 
 export const MAX_SEATS = 20;
@@ -26,6 +26,7 @@ export const GAME_INFO: Record<GameKey, { name: string; ladder: string | null; m
   poll: { name: 'Family Poll', ladder: 'family-poll', min: 3, max: MAX_SEATS, blurb: 'Answer a yes-or-no question in secret, then guess how many said yes.' },
   codeword: { name: 'Codeword Crew', ladder: null, min: 4, max: MAX_SEATS, blurb: 'Two teams, 25 words. Your clue-giver hints with one word; find your team’s words and dodge the trap. Always casual.' },
   buzz: { name: 'Buzz Off!', ladder: null, min: 1, max: MAX_SEATS, blurb: 'Trivia on the big screen, your phone is the buzzer. Fastest right answer scores most. Always casual.' },
+  piggy: { name: 'Piggy Panic', ladder: 'piggy-panic', min: 2, max: MAX_SEATS, blurb: 'Pass the dice and feed the pig. Bank the pot before somebody rolls a 7, or it smashes and you get nothing.' },
 };
 export const MODE_INFO: Record<Mode, { name: string; ladder: string | null; min: number }> = {
   quip: { name: 'Quip Clash', ladder: 'quip-clash', min: 3 },
@@ -36,6 +37,7 @@ export const MODE_INFO: Record<Mode, { name: string; ladder: string | null; min:
   poll: { name: 'Family Poll', ladder: 'family-poll', min: 3 },
   codeword: { name: 'Codeword Crew', ladder: null, min: 4 },
   buzz: { name: 'Buzz Off!', ladder: null, min: 1 },
+  piggy: { name: 'Piggy Panic', ladder: 'piggy-panic', min: 2 },
   show: { name: 'Full show', ladder: 'night', min: 3 },
 };
 /** Ranked tables need this many people (not bots), so one vote can't decide a result. */
@@ -48,8 +50,9 @@ export const PENS = ['#1F2340', '#FF6B57', '#FFB238', '#2DD4BF', '#60A5FA', '#F4
 export interface Stroke { c: number; w: number; p: number[] }
 export const MAX_STROKES = 400, MAX_POINTS = 6000;
 
-export interface TableSettings { name: string; mode: Mode; level: Level; ranked: boolean; timers: Timers; open: boolean }
-export const DEFAULT_SETTINGS: TableSettings = { name: '', mode: 'show', level: 'family', ranked: true, timers: 'normal', open: true };
+export interface TableSettings { name: string; mode: Mode; level: Level; ranked: boolean; timers: Timers; open: boolean; /** Piggy Panic: how many pigs. */ rounds: number }
+export const DEFAULT_SETTINGS: TableSettings = { name: '', mode: 'show', level: 'family', ranked: true, timers: 'normal', open: true, rounds: 10 };
+export const PIGGY_ROUNDS = [10, 15, 20];
 
 export function sanitizeSettings(s: Partial<TableSettings> | undefined): TableSettings {
   const o = s ?? {};
@@ -60,6 +63,7 @@ export function sanitizeSettings(s: Partial<TableSettings> | undefined): TableSe
     ranked: o.ranked !== false,
     timers: o.timers === 'relaxed' ? 'relaxed' : 'normal',
     open: o.open !== false,
+    rounds: PIGGY_ROUNDS.includes(Number(o.rounds)) ? Number(o.rounds) : DEFAULT_SETTINGS.rounds,
   };
 }
 
@@ -69,7 +73,7 @@ export const COLORS = ['#2DD4BF', '#F472B6', '#FFB238', '#60A5FA', '#A78BFA', '#
 
 export interface Segment { game: GameKey; round: number; final: boolean; mult: number; label: string }
 
-export function planFor(mode: Mode, people = MAX_SEATS): Segment[] {
+export function planFor(mode: Mode, people = MAX_SEATS, rounds = DEFAULT_SETTINGS.rounds): Segment[] {
   const q = (round: number, mult: number): Segment => ({ game: 'quip', round, final: false, mult, label: `Quip Clash · Round ${round}` });
   const qf = (mult: number): Segment => ({ game: 'quip', round: 3, final: true, mult, label: 'Quip Clash · Finale' });
   const f = (round: number, mult: number, of: number): Segment => ({ game: 'fake', round, final: false, mult, label: `Fake Out · Round ${round} of ${of}` });
@@ -79,6 +83,7 @@ export function planFor(mode: Mode, people = MAX_SEATS): Segment[] {
   if (mode === 'poll') return [1, 1, 1, 1, 2, 2].map((m, i) => ({ game: 'poll', round: i + 1, final: false, mult: m, label: `Family Poll · Question ${i + 1} of 6` }));
   if (mode === 'codeword') return [{ game: 'codeword', round: 1, final: false, mult: 1, label: 'Codeword Crew' }];
   if (mode === 'buzz') return Array.from({ length: BUZZ_QUESTIONS }, (_, i) => ({ game: 'buzz' as const, round: i + 1, final: false, mult: i >= BUZZ_QUESTIONS - 2 ? 2 : 1, label: `Buzz Off! · Question ${i + 1} of ${BUZZ_QUESTIONS}` }));
+  if (mode === 'piggy') return Array.from({ length: rounds }, (_, i) => ({ game: 'piggy' as const, round: i + 1, final: false, mult: 1, label: `Piggy Panic · Round ${i + 1} of ${rounds}` }));
   if (mode === 'charades') return [{ game: 'charades', round: 1, final: false, mult: 1, label: 'Camera Charades' }];
   if (mode === 'doodle') {
     // Everyone draws once a round: two rounds for small tables, one for big ones (each drawing takes about a minute).
@@ -96,8 +101,10 @@ export interface Stat {
   caught: number; escapes: number; steals: number; exact: number; got: number; acted: number; artFound: number;
   /** Buzz Off!: right answers, and times you were the first right answer. Codeword Crew: your team's words you found, wins. */
   right: number; firsts: number; found: number; teamWins: number;
+  /** Piggy Panic: pots banked, the biggest one, points your rolls added to the pot, times caught by a 7, and 7s you smashed the pig with. */
+  banks: number; bestBank: number; fed: number; busts: number; sevens: number;
 }
-const newStat = (): Stat => ({ points: 0, votesWon: 0, sweeps: 0, fooled: 0, truths: 0, picksWon: 0, timedOut: 0, best: '', bestVotes: -1, caught: 0, escapes: 0, steals: 0, exact: 0, got: 0, acted: 0, artFound: 0, right: 0, firsts: 0, found: 0, teamWins: 0 });
+const newStat = (): Stat => ({ points: 0, votesWon: 0, sweeps: 0, fooled: 0, truths: 0, picksWon: 0, timedOut: 0, best: '', bestVotes: -1, caught: 0, escapes: 0, steals: 0, exact: 0, got: 0, acted: 0, artFound: 0, right: 0, firsts: 0, found: 0, teamWins: 0, banks: 0, bestBank: 0, fed: 0, busts: 0, sevens: 0 });
 
 export interface Matchup {
   /** Two answers in small groups, three or four in big ones. votes and sweep hold an index into seats. */
@@ -135,6 +142,15 @@ export interface CodewordState {
   taps: (number | null)[];
 }
 export interface BuzzRound { q: BuzzQ; choices: string[]; right: number; picks: (number | null)[]; ms: (number | null)[]; startedAt: number; first: number | null; points: number[] }
+/** Piggy Panic: what a roll did. safe7 is a 7 in the first three rolls, double doubled the pot, smash ended the round. */
+export type RollKind = 'add' | 'safe7' | 'double' | 'smash';
+export interface PiggyState {
+  pot: number; rollN: number; roller: number | null; last: number;
+  st: ('in' | 'bank' | 'lost')[]; got: number[]; hist: { kind: RollKind; sum: number }[];
+  dice: [number, number] | null; end: 'smash' | 'safe' | null; lost: number;
+  /** The pot each bot is happy with this round, when it plans to bank, and who let the clock roll for them last time. */
+  goal: number[]; botAt: (number | null)[]; idle: boolean[];
+}
 export interface FakeRound { fact: FakeFact; lies: (string | null)[]; auto: boolean[]; options: FakeOption[]; picks: (number | null)[]; aud: Record<string, number>; points: number[]; shown: number[][] | null }
 
 export type Phase =
@@ -165,6 +181,11 @@ export type Phase =
   | { k: 'cwEnd'; until: number }
   | { k: 'buzz'; until: number }
   | { k: 'buzzReveal'; until: number }
+  /** Piggy Panic: time to bank, the roller's turn (you can still bank), the dice in the air, and the end of the pig. */
+  | { k: 'pgBank'; until: number }
+  | { k: 'pgRoll'; until: number }
+  | { k: 'pgDice'; until: number }
+  | { k: 'pgEnd'; until: number }
   | { k: 'scores'; until: number }
   | { k: 'over'; until: 0 };
 
@@ -195,6 +216,7 @@ export interface GameState {
   charades: CharadesState | null;
   codeword: CodewordState | null;
   buzz: BuzzRound | null;
+  piggy: PiggyState | null;
   /** Who is connected, as of the last tick. */
   here: boolean[];
   startedAt: number;
@@ -222,12 +244,15 @@ export type Action =
   | { t: 'cwClue'; text: string; n: number }
   | { t: 'cwTap'; card: number }
   | { t: 'cwPass' }
-  | { t: 'buzz'; choice: number };
+  | { t: 'buzz'; choice: number }
+  | { t: 'pgBank' }
+  | { t: 'pgRoll' };
 
 const SEC = 1000;
 const TIME: Record<string, number> = { intro: 5, writeQuip: 80, writeFinal: 50, writeFake: 45, vote: 18, reveal: 7, finalVote: 30, finalReveal: 11, pick: 25, fakeReveal: 12, scores: 8,
   clue: 30, oddVote: 30, steal: 20, oddReveal: 10, poll: 25, pollReveal: 9, draw: 80, title: 40, titlePick: 25, titleReveal: 11, act: 60, actReveal: 7,
-  cwClue: 75, cwGuess: 90, cwEnd: 12, buzz: 20, buzzReveal: 8, gallery: 30, galleryReveal: 10 };
+  cwClue: 75, cwGuess: 90, cwEnd: 12, buzz: 20, buzzReveal: 8, gallery: 30, galleryReveal: 10,
+  pgStart: 1.5, pgSafe: 1.2, pgBank: 3, pgRoll: 10, pgIdle: 4, pgEnd: 4, pgScores: 6 };
 /** Big groups: one prompt each and more drawings to get through, so these run shorter. cwGuess is per word there. */
 const BIG_TIME: Record<string, number> = { writeQuip: 50, draw: 70, title: 30, titlePick: 20, titleReveal: 9, cwGuess: 40 };
 /** Big groups: drawings guessed one by one (the rest go to the gallery), actors per crew, and fakes on each phone. */
@@ -261,8 +286,8 @@ export function createGame(settings: TableSettings, players: Player[], seed: num
     settings, level: effectiveLevel(settings, players), ladder: ladderFor(settings, players),
     players: players.map((p, i) => ({ ...p, color: p.color || COLORS[i % COLORS.length] })),
     scores: players.map(() => 0), before: players.map(() => 0), stats: players.map(newStat),
-    plan: planFor(settings.mode, humans(players)), si: 0, phase: { k: 'intro', until: 0 }, rng: seed | 0, seed: seed | 0, used: [], seen: [...seen],
-    assign: [], matchups: [], final: null, fake: null, odd: null, poll: null, doodle: null, charades: null, codeword: null, buzz: null, here: players.map(() => true), startedAt: now, endedAt: null,
+    plan: planFor(settings.mode, humans(players), settings.rounds), si: 0, phase: { k: 'intro', until: 0 }, rng: seed | 0, seed: seed | 0, used: [], seen: [...seen],
+    assign: [], matchups: [], final: null, fake: null, odd: null, poll: null, doodle: null, charades: null, codeword: null, buzz: null, piggy: null, here: players.map(() => true), startedAt: now, endedAt: null,
   };
   enterSegment(s, now);
   return s;
@@ -332,7 +357,11 @@ function enterSegment(s: GameState, now: number) {
   const n = s.players.length;
   s.before = [...s.scores];
   s.matchups = []; s.final = null; s.fake = null; s.odd = null; s.poll = null; s.doodle = null; s.charades = null; s.codeword = null; s.buzz = null; s.assign = s.players.map(() => []);
-  if (seg.game === 'codeword') {
+  if (seg.game === 'piggy') {
+    newPig(s);
+    // The rules card shows once; every other pig starts right away.
+    if (seg.round > 1) { startPig(s, now); return; }
+  } else if (seg.game === 'codeword') {
     s.codeword = newCodeword(s);
   } else if (seg.game === 'buzz') {
     const q = fresh(s, BUZZ);
@@ -607,6 +636,23 @@ export function act(s: GameState, seat: number, a: Action, now = Date.now()): Ac
       b.picks[seat] = choice; b.ms[seat] = Math.max(0, now - b.startedAt);
       return { ok: true };
     }
+    case 'pgBank': {
+      const g = s.piggy;
+      if (ph.k === 'pgDice') return fail('Too late! The dice are already rolling.');
+      if ((ph.k !== 'pgBank' && ph.k !== 'pgRoll') || !g) return fail('Not now');
+      if (g.st[seat] !== 'in') return fail('You already banked this round');
+      if (!g.pot) return fail('There’s nothing in the pig yet');
+      g.idle[seat] = false;
+      bankPot(s, seat, now);
+      return { ok: true };
+    }
+    case 'pgRoll': {
+      const g = s.piggy;
+      if (ph.k !== 'pgRoll' || !g || g.roller !== seat) return fail('Not your roll yet');
+      g.idle[seat] = false;
+      throwDice(s, now);
+      return { ok: true };
+    }
     case 'pick': {
       if (ph.k !== 'pick' || !s.fake) return fail('Not now');
       const o = s.fake.options[Number(a.option)];
@@ -746,6 +792,19 @@ export function tick(s: GameState, now: number, connected: (seat: number) => boo
     const c = s.charades;
     c.botAt.forEach((at, seat) => { if (at != null && now >= at) { c.botAt[seat] = null; charadeGot(s, seat, now); changed = true; } });
   }
+  if (s.piggy && (ph.k === 'pgBank' || ph.k === 'pgRoll')) {
+    const g = s.piggy;
+    // Anyone whose bank is due (or whose window is closing) banks first. The last one out ends the round.
+    for (let seat = 0; seat < g.botAt.length; seat++) {
+      const at = g.botAt[seat];
+      if (at == null || (now < at && now < ph.until)) continue;
+      g.botAt[seat] = null;
+      if (g.st[seat] === 'in' && (s.players[seat].bot || !s.here[seat])) { bankPot(s, seat, now); changed = true; }
+      if (s.phase !== ph) return true;
+    }
+    // Nobody waits for a roller who dropped.
+    if (ph.k === 'pgRoll' && !s.here[g.roller!]) { throwDice(s, now); return true; }
+  }
   if (s.codeword && (ph.k === 'cwClue' || ph.k === 'cwGuess') && s.codeword.botAt && now >= s.codeword.botAt) {
     s.codeword.botAt = 0;
     codewordBot(s, now);
@@ -769,6 +828,7 @@ function advance(s: GameState, now: number) {
     case 'intro':
       if (s.codeword) { startClue(s, now); break; }
       if (s.buzz) { startBuzz(s, now); break; }
+      if (s.piggy) { startPig(s, now); break; }
       if (s.odd) s.phase = { k: 'clue', until: now + dur(s, 'clue') };
       else if (s.poll) s.phase = { k: 'poll', until: now + dur(s, 'poll') };
       else if (s.doodle) s.phase = { k: 'draw', until: now + dur(s, 'draw') };
@@ -886,6 +946,21 @@ function advance(s: GameState, now: number) {
       if (s.si + 1 < s.plan.length && seg.round !== BUZZ_QUESTIONS / 2) { s.si++; enterSegment(s, now); return; }
       s.phase = { k: 'scores', until: now + dur(s, 'scores') };
       break;
+    case 'pgBank':
+      openRoll(s, now);
+      break;
+    case 'pgRoll': {
+      const g = s.piggy!, seat = g.roller!;
+      if (!s.players[seat].bot) { g.idle[seat] = true; s.stats[seat].timedOut++; }
+      throwDice(s, now);
+      break;
+    }
+    case 'pgDice':
+      landDice(s, now);
+      break;
+    case 'pgEnd':
+      s.phase = { k: 'scores', until: now + dur(s, 'pgScores') };
+      break;
     case 'pollReveal':
       // Family Poll moves straight to the next question, with a score card after question 3 and at the end.
       if (s.si + 1 < s.plan.length && seg.round !== 3) { s.si++; enterSegment(s, now); return; }
@@ -911,7 +986,7 @@ function advance(s: GameState, now: number) {
 
 /** Skip the rest of a reveal or score card (host button). Input phases can't be skipped. */
 export function skip(s: GameState, now: number): boolean {
-  if (!['intro', 'reveal', 'finalReveal', 'fakeReveal', 'scores', 'oddReveal', 'pollReveal', 'titleReveal', 'galleryReveal', 'actReveal', 'cwEnd', 'buzzReveal'].includes(s.phase.k)) return false;
+  if (!['intro', 'reveal', 'finalReveal', 'fakeReveal', 'scores', 'oddReveal', 'pollReveal', 'titleReveal', 'galleryReveal', 'actReveal', 'cwEnd', 'buzzReveal', 'pgEnd'].includes(s.phase.k)) return false;
   advance(s, now);
   return true;
 }
@@ -1276,6 +1351,80 @@ function scoreBuzz(s: GameState, mult: number) {
   b.points.forEach((pts, seat) => award(s, seat, pts));
 }
 
+/* ------------------------------------------------------------------ Piggy Panic */
+/** The first rolls of a round are safe: a 7 is worth 70 and doubles don't double. */
+export const SAFE_ROLLS = 3;
+/** How long the dice take to land on the stage. Relaxed timers don't slow them down. */
+export const DICE_MS = 1700;
+/** The whole rule book: what a roll does to the pot. rollN counts from 1. */
+export function addRoll(pot: number, rollN: number, a: number, b: number): { pot: number; kind: RollKind } {
+  if (a + b === 7) return rollN <= SAFE_ROLLS ? { pot: pot + 70, kind: 'safe7' } : { pot: 0, kind: 'smash' };
+  if (a === b && rollN > SAFE_ROLLS) return { pot: pot * 2, kind: 'double' };
+  return { pot: pot + a + b, kind: 'add' };
+}
+function newPig(s: GameState) {
+  const was = s.piggy;
+  s.piggy = {
+    pot: 0, rollN: 0, roller: null, dice: null, end: null, lost: 0, hist: [],
+    // The dice carry on around the table from pig to pig. The first roller is drawn at random.
+    last: was ? was.last : Math.floor(rand(s) * s.players.length),
+    st: s.players.map(() => 'in'), got: s.players.map(() => 0), botAt: s.players.map(() => null),
+    goal: s.players.map(() => 70 + rand(s) * 450), idle: was ? was.idle : s.players.map(() => false),
+  };
+  s.piggy.roller = nextRoller(s);
+}
+function nextRoller(s: GameState): number | null {
+  const g = s.piggy!, n = s.players.length;
+  for (let k = 1; k <= n; k++) if (g.st[(g.last + k) % n] === 'in') return (g.last + k) % n;
+  return null;
+}
+function startPig(s: GameState, now: number) { s.phase = { k: 'pgBank', until: now + dur(s, 'pgStart') }; }
+function openRoll(s: GameState, now: number) {
+  const g = s.piggy!, seat = g.roller!;
+  const ms = s.players[seat].bot ? 900 : dur(s, g.idle[seat] ? 'pgIdle' : 'pgRoll');
+  s.phase = { k: 'pgRoll', until: now + ms };
+}
+function throwDice(s: GameState, now: number) {
+  const g = s.piggy!;
+  g.botAt = s.players.map(() => null);
+  g.dice = [1 + Math.floor(rand(s) * 6), 1 + Math.floor(rand(s) * 6)];
+  s.phase = { k: 'pgDice', until: now + DICE_MS };
+}
+function landDice(s: GameState, now: number) {
+  const g = s.piggy!, seat = g.roller!, [a, b] = g.dice!;
+  const r = addRoll(g.pot, ++g.rollN, a, b);
+  g.last = seat;
+  g.hist.push({ kind: r.kind, sum: a + b });
+  if (r.kind === 'smash') {
+    g.lost = g.pot; g.end = 'smash';
+    s.stats[seat].sevens++;
+    g.st.forEach((x, i) => { if (x === 'in') { g.st[i] = 'lost'; s.stats[i].busts++; } });
+    s.phase = { k: 'pgEnd', until: now + dur(s, 'pgEnd') };
+    return;
+  }
+  s.stats[seat].fed += r.pot - g.pot;
+  g.pot = r.pot;
+  g.roller = nextRoller(s);
+  const ms = dur(s, g.rollN >= SAFE_ROLLS ? 'pgBank' : 'pgSafe');
+  s.phase = { k: 'pgBank', until: now + ms };
+  // Bots pick a moment in the window to bank. Someone who dropped plays the same way until they're back.
+  if (g.rollN >= SAFE_ROLLS) s.players.forEach((p, i) => {
+    if (g.st[i] !== 'in' || (!p.bot && s.here[i])) return;
+    if (g.pot >= g.goal[i] ? rand(s) < 0.6 : g.pot > 60 && rand(s) < 0.05) g.botAt[i] = now + ms * (0.15 + rand(s) * 0.75);
+  });
+}
+function bankPot(s: GameState, seat: number, now: number) {
+  const g = s.piggy!, st = s.stats[seat];
+  g.st[seat] = 'bank'; g.got[seat] = g.pot;
+  award(s, seat, g.pot);
+  st.banks++; st.bestBank = Math.max(st.bestBank, g.pot);
+  if (g.roller !== seat) return;
+  // The roller got out: the dice go to the next person still in. With nobody left, the pig is safe.
+  g.roller = nextRoller(s);
+  if (g.roller == null) { g.end = 'safe'; s.phase = { k: 'pgEnd', until: now + dur(s, 'pgEnd') * 0.7 }; }
+  else if (s.phase.k === 'pgRoll') openRoll(s, now);
+}
+
 /* ------------------------------------------------------------------ results */
 export interface Standing { seat: number; place: number; score: number }
 /** Places by score; equal scores share a place. */
@@ -1322,6 +1471,8 @@ export interface View {
     crew: { votes: number[]; pass: number; needs: number; mine: number | null } | null; winner: 0 | 1 | null; reason: 'all' | 'trap' | 'time' | null;
   };
   buzz?: { q: string; choices: string[]; n: number; of: number; pick: number | null; answered: number; reveal?: { right: number; picks: (number | null)[]; ms: (number | null)[]; first: number | null; points: number[] } };
+  /** While the dice roll, `dice` is already the new roll but pot, st and hist are still the old ones. */
+  piggy?: { pot: number; rollN: number; roller: number | null; last: number; dice: [number, number] | null; st: ('in' | 'bank' | 'lost')[]; got: number[]; hist: { kind: RollKind; sum: number }[]; end: 'smash' | 'safe' | null; lost: number };
   standings?: Standing[];
   stats?: Stat[];
 }
@@ -1463,6 +1614,10 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
     const seg = segment(s);
     v.buzz = { q: b.q.q, choices: b.choices, n: seg.round, of: BUZZ_QUESTIONS, pick: seat != null ? b.picks[seat] : null, answered: b.picks.filter(x => x != null).length };
     if (ph.k === 'buzzReveal' || ph.k === 'scores') v.buzz.reveal = { right: b.right, picks: b.picks, ms: b.ms, first: b.first, points: b.points };
+  }
+  if (s.piggy) {
+    const { pot, rollN, roller, last, dice, st, got, hist, end, lost } = s.piggy;
+    v.piggy = { pot, rollN, roller, last, dice, st, got, hist, end, lost };
   }
   if (ph.k === 'scores' || ph.k === 'over') v.standings = standings(s);
   if (ph.k === 'over') v.stats = s.stats;

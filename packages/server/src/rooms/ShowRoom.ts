@@ -45,6 +45,7 @@ export class ShowRoom extends Room {
   private lastChat = new Map<string, number>();
   private loop: { clear(): void } | null = null;
   private lastMeta = '';
+  private sped = '';
   private onDelivered = (r: DeliveryReply) => { if (r.matchId === this.matchId) this.broadcast('ratings', r); };
 
   onCreate(options: { settings?: Partial<TableSettings> }) {
@@ -223,7 +224,7 @@ export class ShowRoom extends Room {
     const players = this.seats.map(s => ({ id: s.id, name: s.name, bot: s.bot, kid: s.kid, color: s.color }));
     this.game = createGame(this.settings, players, Math.floor(Math.random() * 2 ** 31), Date.now(), this.seen);
     // Faster clocks in tests.
-    if (config.pace !== 1) this.speed();
+    this.speed();
     this.matchId = `${this.roomId}-${randomUUID().slice(0, 8)}`;
     this.status = 'playing';
     this.present = new Set([...this.seats, ...this.audience.values()].map(p => p.id));
@@ -233,14 +234,20 @@ export class ShowRoom extends Room {
     this.changed();
   }
 
-  private speed() { if (this.game) this.game.phase.until = Date.now() + (this.game.phase.until - Date.now()) * config.pace; }
+  /** Shorten a phase that just opened, once. */
+  private speed() {
+    if (config.pace === 1 || !this.game) return;
+    const g = this.game, key = () => `${g.phase.k}:${g.si}:${g.phase.until}`;
+    if (this.sped === key()) return;
+    g.phase.until = Date.now() + (g.phase.until - Date.now()) * config.pace;
+    this.sped = key();
+  }
 
   private step() {
     const g = this.game;
     if (!g || this.status !== 'playing') return;
-    const before = g.phase.k + g.si + ('idx' in g.phase ? g.phase.idx : '');
     if (!tick(g, Date.now(), seat => { const s = this.seats[seat]; return !!s && (s.bot || (s.connected && !s.left)); })) return;
-    if (before !== g.phase.k + g.si + ('idx' in g.phase ? g.phase.idx : '') && config.pace !== 1) this.speed();
+    this.speed();
     this.moved();
   }
 
@@ -294,6 +301,7 @@ export class ShowRoom extends Room {
     else { const p = this.audience.get(c.sessionId); if (!p || p.tv || p.late) return; r = audienceAct(g, p.id, a); }
     if (r.error) c.send('notice', { text: r.error, error: !r.ok });
     if (!r.ok) return;
+    this.speed();
     this.step();
     this.pending ??= this.clock.setTimeout(() => this.changed(), BATCH_MS);
   }

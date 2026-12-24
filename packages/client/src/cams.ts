@@ -44,6 +44,12 @@ export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInf
     t.classList.toggle('here', s.place === 'room');
     t.classList.toggle('away', !s.connected);
     t.classList.toggle('done', !!p?.done);
+    // Piggy Panic: who banked, who got smashed, and who has the dice.
+    const pg = game?.phase.startsWith('pg') ? game.piggy : undefined;
+    t.dataset.seat = String(i);
+    t.classList.toggle('pgin-bank', pg?.st[i] === 'bank');
+    t.classList.toggle('pgin-lost', pg?.st[i] === 'lost');
+    t.classList.toggle('pgin-roll', !!pg && !pg.end && pg.roller === i);
     t.classList.toggle('talk', !s.bot && voice.isTalking(s.id, self));
     const face = t.querySelector('.face') as HTMLElement;
     if (face.dataset.id !== s.id + s.name) {
@@ -56,7 +62,7 @@ export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInf
     const micKey = ml ? ml.a.join(',') : '';
     if (mic && mic.dataset.k !== micKey) { mic.dataset.k = micKey; mic.innerHTML = ml && ml.a.length >= 2 ? micSvg(String(ml.a[0]), String(ml.a[1])) : ''; mic.title = ml ? ml.name : ''; }
     const badge = t.querySelector('.badge') as HTMLElement;
-    badge.textContent = !s.connected ? 'Away' : p?.done ? '✓' : '';
+    badge.textContent = !s.connected ? 'Away' : p?.done || pg?.st[i] === 'bank' ? '✓' : pg && !pg.end && pg.roller === i ? '🎲' : '';
     badge.hidden = !badge.textContent;
     // Video: the player's own camera or a remote one from the voice call.
     const v = s.place === 'room' ? null : self ? voice.localVideo : voice.videos.get(s.id) ?? null;

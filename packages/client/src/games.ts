@@ -50,6 +50,7 @@ export function introHow(game: string, people = 0): string {
     case 'doodle': return 'Draw your secret prompt on your own screen. Then everyone writes a fake title for each drawing, and you all hunt for the real one.';
     case 'charades': return 'Take turns acting out a word on your camera. No talking! Type your guesses: the faster you get it, the more you score.';
     case 'codeword': return 'Two crews, 25 words. Each crew’s clue-giver sees which words are theirs and gives a one-word clue and a number. Find your crew’s words, and never touch the trap!';
+    case 'piggy': return 'Take turns rolling. Every roll feeds the same pig, and doubles double it. Tap Bank to keep the pot, but do it before somebody rolls a 7! The first three rolls are safe.';
     case 'buzz': return 'A question and four answers on the big screen. Tap your answer on your phone: right answers score, faster ones score more, and the fastest gets a bonus.';
   }
   return '';
