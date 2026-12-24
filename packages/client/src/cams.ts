@@ -21,7 +21,9 @@ export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInf
   const L: HTMLElement[] = [], R: HTMLElement[] = [];
   const phone = matchMedia('(max-width: 760px)').matches;
   wantLooks(seats.filter(s => !s.bot).map(s => s.id));
-  seats.forEach((s, i) => {
+  // People on camera come first; players in the room are a small name row with no camera.
+  const order = seats.map((s, i) => ({ s, i })).sort((a, b) => Number(a.s.place === 'room') - Number(b.s.place === 'room'));
+  order.forEach(({ s, i }, n) => {
     keep.add(s.id);
     let t = tiles.get(s.id);
     if (!t) {
@@ -33,12 +35,13 @@ export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInf
     }
     (t as any)._seat = s;
     if (spot && spot.seat === i) { if (t.parentElement !== spot.el) spot.el.appendChild(t); }
-    else (i % 2 === 0 || phone ? L : R).push(t);
+    else (n % 2 === 0 || phone ? L : R).push(t);
     t.classList.toggle('spotlit', !!spot && spot.seat === i);
     const p = game?.players[i];
     const self = s.id === meId;
     t.style.setProperty('--c', s.color);
     t.classList.toggle('me', self);
+    t.classList.toggle('here', s.place === 'room');
     t.classList.toggle('away', !s.connected);
     t.classList.toggle('done', !!p?.done);
     t.classList.toggle('talk', !s.bot && voice.isTalking(s.id, self));
@@ -56,7 +59,7 @@ export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInf
     badge.textContent = !s.connected ? 'Away' : p?.done ? '✓' : '';
     badge.hidden = !badge.textContent;
     // Video: the player's own camera or a remote one from the voice call.
-    const v = self ? voice.localVideo : voice.videos.get(s.id) ?? null;
+    const v = s.place === 'room' ? null : self ? voice.localVideo : voice.videos.get(s.id) ?? null;
     const box = t.querySelector('.vid') as HTMLElement;
     const cur = box.querySelector('video');
     if (cur && cur !== v) cur.remove();

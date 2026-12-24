@@ -39,15 +39,18 @@ Tables of 9 to 20 play shorter rounds (`isBig` in `packages/rules/src/engine.ts`
 | Quip Clash | One prompt each, shared by three or four people; everyone else votes on all the answers at once |
 | Fake Out | Each phone gets the truth and five of the fakes, dealt evenly; the reveal shows the fakes that fooled the most people |
 | Doodle Dupe | Everyone draws; six drawings are guessed (answers dealt as in Fake Out), the rest go to a gallery vote, 100 points a pick |
-| Camera Charades | Two crews, three actors each, acted out in the room; the actor's crew shares a bonus; "Everyone's got it" ends a turn |
+| Camera Charades | Two crews, three actors each, acted out in the room (or on camera by a remote player); the actor's crew shares a bonus; "Everyone's got it" ends a turn |
 | Odd One Out | Two odd ones from 10 people, three from 15; everyone picks that many suspects |
 | Family Poll | A slider, and points that fade out over a quarter of the table |
 | Codeword Crew | A word turns over once more than half the crew votes for it |
 | Buzz Off! | Nothing |
 
 A TV (launcher token role `tv`) only shows the table: it isn't in the audience list and can't vote. The stage on a TV
-scales itself to the biggest size that fits. Phones that scanned the TV's code open with `#quiet=1`: they stay out of
-voice until their owner taps Mic or Camera, because they're in the same room as the TV.
+scales itself to the biggest size that fits. 
+Tables with more than 8 people, tables on a TV, and phones that scanned the TV's code (`#quiet=1`) ask each player
+"Where are you playing from?". **In the room** means no mic, no camera, no camera button and no camera tile, just a small
+name row. **Somewhere else** joins the call with mic and camera. The TV plays the remote players' video and sound. Players
+can change their answer with the button in the top bar (`place` in `TableView.seats`).
 
 ## Layout
 

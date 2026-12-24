@@ -18,7 +18,11 @@ export interface TableMeta {
   progress: string;
 }
 
-export interface SeatInfo { id: string; name: string; bot: boolean; kid: boolean; color: string; connected: boolean; host: boolean; fam: string | null }
+/** Where a player is: in the room with the TV and the others (no mic or camera), or joining from somewhere else. */
+export type Place = 'room' | 'remote';
+
+/** place is null until they've been asked. Only big groups and tables on a TV ask (see asksPlace in the client). */
+export interface SeatInfo { id: string; name: string; bot: boolean; kid: boolean; color: string; connected: boolean; host: boolean; fam: string | null; place: Place | null }
 
 /** Everything a client needs for the table screen. `game` is null in the waiting room. */
 export interface TableView {
@@ -28,6 +32,8 @@ export interface TableView {
   seats: SeatInfo[];
   you: number | null;
   audience: { id: string; name: string }[];
+  /** A TV is showing this table. */
+  tv: boolean;
   youAudience: boolean;
   /** You came in while a game was on: you can watch it, and you sit down when the next one is set up. */
   late: boolean;

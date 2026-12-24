@@ -592,3 +592,29 @@ button.cwcard:hover { border-color: var(--teal); }
   .cwgrid { gap: 4px; }
   .cwcard { padding: 4px 1px; border-width: 2px; font-size: 11.5px !important; overflow-wrap: anywhere; }
 }
+
+/* ---------- In the room, or somewhere else? In-room players have no mic, no camera and no camera tile ---------- */
+#table [hidden] { display: none !important; }
+.places { gap: 12px; }
+.placebtn { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 16px 18px; border-radius: 16px; border: 3px solid var(--line); background: transparent; color: inherit; text-align: left; cursor: pointer; font: 600 15px/1.35 Nunito, sans-serif; }
+.placebtn b { font: 600 20px Fredoka, sans-serif; }
+.placebtn:hover, .placebtn:focus-visible, .placebtn.on { border-color: var(--teal); }
+.cam.here { display: flex; align-items: center; border-width: 2px; }
+.cam.here .vid { flex: none; width: 34px; height: 34px; margin: 4px 0 4px 5px; aspect-ratio: auto !important; background: none; }
+.cam.here .face .lb-av { width: 28px !important; height: 28px !important; }
+.cam.here .cap { flex: 1; min-width: 0; background: none; }
+.cam.here .cap .mic { display: none; }
+.cam.here .badge { position: static; flex: none; min-width: 20px; height: 20px; padding: 0 5px; margin-right: 6px; font-size: 11px; }
+.inroom { width: 100%; min-height: 220px; display: grid; place-items: center; align-content: center; gap: 8px; border-radius: 20px; border: 5px solid var(--c); background: color-mix(in srgb, var(--c) 18%, #fff); color: #1F2340; text-align: center; padding: 20px; }
+.inroom .lb-av { width: 110px; height: 110px; margin: 0; }
+.inroom b { font: 600 34px Fredoka, sans-serif; }
+@media (max-width: 760px) {
+  .cam.here { width: auto; min-width: 110px; }
+  #placeBtn { padding: 0 9px; }
+  .inroom { min-height: 130px; padding: 12px; }
+  .inroom .lb-av { width: 56px; height: 56px; }
+  .inroom b { font-size: 22px; }
+}
+/* A few remote players among people in the room: their video gets the full width of the column. */
+.cam.here { align-self: start; }
+@media (min-width: 761px) { .crowd .cams:has(.here):not(:has(.cam:not(.here):nth-child(5))) .cam:not(.here) { grid-column: 1 / -1; } }

@@ -2,7 +2,7 @@ import type { Room } from 'colyseus.js';
 import { onLooksChange } from './cosmetics.js';
 import {
   ANSWER_MAX, BIG_OVER, GAME_INFO, LEVEL_LABEL, LIE_MAX, MAX_SEATS, MODE_INFO, MODES, isBig, rankable,
-  type ChatLine, type GalleryArt, type Level, type Mode, type SeatInfo, type TableSettings, type TableView, type View,
+  type ChatLine, type GalleryArt, type Level, type Mode, type Place, type SeatInfo, type TableSettings, type TableView, type View,
 } from '@llr/rules';
 import { clearCams, renderCams } from './cams.js';
 import { chips, gains, introHow, newCtrl, newStage, setGalleryArt, who, whoList } from './games.js';
@@ -25,6 +25,10 @@ let voiceKey = '';
 let stageKey = '';
 let ctrlKey = '';
 const editing = new Set<string>();
+/** In the room with the TV, or somewhere else? Null until they answer. Kept for this table through a reload. */
+let place: Place | null = null;
+let placeAsked = false;
+let placeSent = '';
 let wired = false;
 let tickT = 0;
 
@@ -45,6 +49,8 @@ export function adopt(r: Room) {
   wire();
   room = r; T = null; chat = []; ratings = null; stageKey = ''; ctrlKey = ''; editing.clear();
   remember(r);
+  const was = sessionStorage.getItem(placeKey(r.roomId));
+  place = was === 'room' || was === 'remote' ? was : null; placeAsked = false; placeSent = '';
   $('#chatLog').innerHTML = '';
   r.onMessage('view', (v: TableView) => { offset = v.now - Date.now(); T = v; render(); });
   r.onMessage('chatHistory', (lines: ChatLine[]) => { chat = lines; renderChat(); });
@@ -83,6 +89,7 @@ function wire() {
   wired = true;
   $('#leaveBtn').onclick = leaveTable;
   $('#tableAv').onclick = () => av.open();
+  $('#placeBtn').onclick = askPlace;
   $('#micBtn').onclick = () => void toggle('mic');
   $('#camBtn').onclick = () => void toggle('cam');
   $('#chatFab').onclick = () => document.body.classList.toggle('chatopen');
@@ -114,29 +121,69 @@ function wire() {
   });
 }
 
-/* ------------------------------------------------------------------ voice and cameras */
-async function ensureVoice(ask = false) {
+/* ------------------------------------------------------------------ in the room, or somewhere else? */
+const placeKey = (roomId: string) => `llr-place:${roomId}`;
+
+/** Asked at big tables, tables on a TV, and on phones that scanned the TV's code. Small tables on camera work as always. */
+const asksPlace = () => !!T && !bridge.isTv && (place !== null || bridge.quiet || T.tv || T.seats.length > BIG_OVER);
+
+function syncPlace() {
   if (!T || !room) return;
+  // The server keeps it with the seat, so a new seat (next show, or back after a drop) needs it again.
+  const seat = T.you == null ? null : T.seats[T.you];
+  if (place && seat && seat.place !== place) {
+    const sent = `${room.sessionId}:${T.you}:${place}`;
+    if (placeSent !== sent) { placeSent = sent; room.send('place', { place }); }
+  } else placeSent = '';
+  // Never pop up over someone's answer: people already playing get asked when the show ends.
+  if (!place && !placeAsked && asksPlace() && (T.status !== 'playing' || bridge.quiet || T.youAudience) && $('#M').hidden) askPlace();
+}
+
+function askPlace() {
+  placeAsked = true;
+  const m = modal(`<h2>Where are you playing from?</h2>
+    <div class="col places">
+      <button class="placebtn${place === 'room' ? ' on' : ''}" data-place="room"><b>In the room</b><span>I'm with the TV or the other players. No mic or camera.</span></button>
+      <button class="placebtn${place === 'remote' ? ' on' : ''}" data-place="remote"><b>Somewhere else</b><span>I'm joining from another place. Use my mic and camera.</span></button>
+    </div>`);
+  $$('[data-place]', m.el).forEach(b => (b.onclick = () => { m.close(); void setPlace(b.dataset.place as Place); }));
+}
+
+async function setPlace(p: Place) {
+  if (!room) return;
+  place = p;
+  sessionStorage.setItem(placeKey(room.roomId), p);
+  voiceKey = ''; voiceErr = '';
+  if (p === 'room') await voice.leave();
+  ctrlKey = '';
+  render();
+}
+
+/* ------------------------------------------------------------------ voice and cameras */
+async function ensureVoice() {
+  if (!T || !room) return;
+  // In the room: no voice call at all, or everyone would echo. Not answered yet: wait, unless they're already talking.
+  if (!bridge.isTv && (place === 'room' || (!place && asksPlace() && !voice.room))) return;
   const seated = T.you != null;
   const key = `table:${T.roomId}`;
   if (voiceKey === key + seated) return;
   voiceKey = key + seated;
-  // Same room as the TV: joining voice would echo, so wait until its owner taps Mic or Camera.
-  if (bridge.quiet && !ask) return renderAv();
   try {
     voiceErr = '';
     if (voice.key === key) await voice.leave();
-    await voice.join(key, { mic: seated && !bridge.quiet, cam: seated && !bridge.quiet });
+    await voice.join(key, { mic: seated, cam: seated });
   } catch (e: any) {
     voiceErr = e?.message || 'Voice is unavailable';
   }
+  // They said "In the room" while the call was still connecting.
+  if (place === 'room') await voice.leave();
   renderAv();
 }
 
 async function toggle(kind: 'mic' | 'cam') {
   if (!voice.room) {
     voiceKey = '';
-    await ensureVoice(true);
+    await ensureVoice();
     if (!voice.room) return toast(voiceErr || 'Voice is unavailable', { error: true });
   }
   if (kind === 'mic') await voice.setMic(!voice.micOn);
@@ -144,7 +191,12 @@ async function toggle(kind: 'mic' | 'cam') {
 }
 
 function renderAv() {
-  const down = !voice.room && !(bridge.quiet && !voiceErr); // a quiet phone simply has them off
+  const down = !voice.room;
+  const off = asksPlace() && place !== 'remote' && !voice.room; // in the room, or not answered yet
+  for (const id of ['#micBtn', '#camBtn', '#tableAv']) $(id).hidden = off;
+  const pb = $('#placeBtn');
+  pb.hidden = !asksPlace();
+  pb.textContent = place === 'room' ? 'In the room' : place === 'remote' ? 'Remote' : 'Where are you?';
   for (const [id, on, label, icon] of [['#micBtn', voice.micOn, 'Mic', MIC], ['#camBtn', voice.camOn, 'Camera', CAM]] as const) {
     const b = $(id);
     b.className = `avbtn ${down ? 'down' : on ? 'on' : 'off'}`;
@@ -157,6 +209,13 @@ function cams() {
   if (!T) return;
   const g = T.game;
   const slot = g?.phase === 'act' && g.charades ? document.getElementById('spotSlot') : null;
+  const actor = slot && g ? T.seats[g.charades!.actor] : null;
+  if (slot && actor?.place === 'room') {
+    // Nothing to show on camera: everyone in the room looks up from their screen.
+    if (!slot.querySelector('.inroom')) slot.innerHTML = `<div class="inroom" style="--c:${actor.color}">${bridge.avatarImg(actor.id, actor.name, 110)}<b>Look at ${esc(actor.id === getMe().id ? 'you' : actor.name)}!</b><span>Acting in the room, not on camera</span></div>`;
+    return renderCams($('#camsL'), $('#camsR'), T.seats, getMe().id, g, tapSeat);
+  }
+  slot?.querySelector('.inroom')?.remove();
   renderCams($('#camsL'), $('#camsR'), T.seats, getMe().id, g, tapSeat, slot && g ? { seat: g.charades!.actor, el: slot } : null);
 }
 
@@ -224,11 +283,12 @@ function render() {
   else bridge.setTable({ id: T.roomId, name: T.settings.name, status: T.status === 'waiting' ? 'waiting' : T.status === 'over' ? 'over' : 'playing', host: !!T.host, openSeats: T.status === 'waiting' ? Math.max(0, MAX_SEATS - T.seats.length) : 0 });
   document.body.classList.toggle('audience', T.youAudience);
   document.body.classList.toggle('crowd', T.seats.length > BIG_OVER);
+  syncPlace();
   void ensureVoice();
   renderAv();
   tickClock();
 
-  const sk = JSON.stringify([T.status, T.seats.map(s => [s.id, s.host, s.connected]), T.settings, T.kidsLock, T.rankedNote, T.audience.length, stageData(g), !!ratings]);
+  const sk = JSON.stringify([T.status, T.seats.map(s => [s.id, s.host, s.connected, s.place]), T.settings, T.kidsLock, T.rankedNote, T.audience.length, stageData(g), !!ratings]);
   if (sk !== stageKey) {
     stageKey = sk;
     // A camera tile shown in the charades spotlight goes back to its column before the stage is replaced, so its video survives.
@@ -285,7 +345,7 @@ function waitingStage(): string {
   const seats = t.seats.map((s, i) => `<div class="wseat" style="--c:${s.color}">
       ${s.bot ? '<span class="botface sm">🤖</span>' : bridge.avatarImg(s.id, s.name, 40)}
       <b>${esc(s.name)}</b>
-      <span class="tags">${s.host ? '<em class="pill amber">Host</em>' : ''}${s.kid ? '<em class="pill">Kid</em>' : ''}${s.bot ? '<em class="pill">Bot</em>' : ''}${!s.connected ? '<em class="pill">Away</em>' : ''}</span>
+      <span class="tags">${s.host ? '<em class="pill amber">Host</em>' : ''}${s.kid ? '<em class="pill">Kid</em>' : ''}${s.place === 'remote' ? '<em class="pill">Remote</em>' : ''}${s.bot ? '<em class="pill">Bot</em>' : ''}${!s.connected ? '<em class="pill">Away</em>' : ''}</span>
       ${t.host && !s.host ? `<button class="x" data-rm="${i}" title="Remove ${esc(s.name)}" aria-label="Remove ${esc(s.name)}">✕</button>` : ''}
     </div>`).join('');
   // A few open seats, not all twenty: enough to show there's room.
@@ -311,7 +371,7 @@ function waitingCtrl(): string {
   }
   if (!t.host) {
     const host = t.seats.find(s => s.host);
-    return `<div class="cmsg"><b>Waiting for ${esc(host?.name ?? 'the host')} to start the show.</b><span>Say hi on camera while you wait.</span>
+    return `<div class="cmsg"><b>Waiting for ${esc(host?.name ?? 'the host')} to start the show.</b><span>${place === 'room' ? 'Your answers go on this screen. Watch the TV for the rest.' : 'Say hi on camera while you wait.'}</span>
       <div class="row">${bridge.inviteButtonHtml('Invite friends', 'btn ghost')}<button class="btn ghost" data-cmd="stand">Watch instead</button></div></div>`;
   }
   const s = t.settings;

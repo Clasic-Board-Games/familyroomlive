@@ -151,6 +151,25 @@ describe('Living Room Live server', () => {
     for (const r of [host, two, three, tv, late]) await r.leave();
   }, 90000);
 
+  it('each player says if they are in the room or remote, and can change it', async () => {
+    const host = await client('Room Rae').create('show', { settings: { mode: 'poll', ranked: false } });
+    const far = await client('Far Fay').joinById(host.roomId);
+    [host, far].forEach(r => ignore(r, 'chat', 'chatHistory', 'notice', 'ratings', 'gallery', 'pong', 'error'));
+    let v = await next<TableView>(host, 'view', x => x.seats.length === 2);
+    expect([v.seats.map(s => s.place), v.tv]).toEqual([[null, null], false]);
+    host.send('place', { place: 'room' });
+    far.send('place', { place: 'remote' });
+    far.send('place', { place: 'the moon' });
+    v = await next<TableView>(host, 'view', x => x.seats.every(s => s.place));
+    expect(v.seats.map(s => s.place)).toEqual(['room', 'remote']);
+    const tv = await client('TV den').joinById(host.roomId, { watch: true });
+    ignore(tv, 'chat', 'chatHistory', 'notice', 'ratings', 'gallery');
+    far.send('place', { place: 'room' });
+    v = await next<TableView>(host, 'view', x => x.tv && x.seats[1].place === 'room');
+    expect(v.audience).toEqual([]);
+    for (const r of [host, far, tv]) await r.leave();
+  }, 30000);
+
   it('the host can skip all the way to the end, and the show still finishes', async () => {
     const host = await client('Skip Sam').create('show', { settings: { mode: 'poll', ranked: false } });
     const two = await client('Skip Bea').joinById(host.roomId);

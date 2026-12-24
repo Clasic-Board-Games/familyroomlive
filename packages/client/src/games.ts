@@ -41,7 +41,7 @@ export function introHow(game: string, people = 0): string {
     case 'odd': if (oddCount(people) > 1) return `Everyone gets the same secret word except ${oddCount(people)} people, who share a close one. Give one-word clues, then vote for all ${oddCount(people)}. Nobody knows if they’re an odd one!`; break;
     case 'poll': return 'Answer a yes-or-no question in secret, then guess how many people at the table said yes. The closer you are, the more you score.';
     case 'doodle': return `Everyone draws a secret prompt. ${BIG_DRAWINGS} drawings get fake titles and a hunt for the real one. The rest go to the gallery, where you pick your favorites.`;
-    case 'charades': return `Two crews, ${BIG_ACTORS} actors each. Actors stand up and act it out in the room: no talking! Everyone types guesses, and the more of the actor’s crew that gets it, the more that crew scores.`;
+    case 'charades': return `Two crews, ${BIG_ACTORS} actors each. Actors act it out in the room, or on camera if they’re somewhere else: no talking! Everyone types guesses, and the more of the actor’s crew that gets it, the more that crew scores.`;
     case 'codeword': return 'Two crews, 25 words. Each clue-giver gives a one-word clue and a number. Talk it over and vote on your phones: a word turns over when more than half the crew picks it. Never touch the trap!';
   }
   switch (game) {
@@ -191,7 +191,7 @@ export function newStage(g: View, head: string, meId: string | null): string | n
           <div class="gains">${got || '<span class="muted">Nobody got it this time!</span>'}</div><p><b>${esc(actor.name)} +${fmt(c.reveal?.actorPts ?? 0)}</b> for ${c.got.length} ${c.got.length === 1 ? 'guess' : 'guesses'}${crew ? ` · everyone else on ${crew.name} +${fmt(c.reveal?.crewPts ?? 0)}` : ''}</p></div>`;
       }
       return `<div class="shead"><span class="kicker">${esc(g.segment.label)} · Turn ${c.n} of ${c.of}</span><span class="step">${crew ? `<span class="chip" style="--c:${crew.color}">${crew.name}</span> · ${c.got.length} of ${g.players.length - 1} got it · ` : ''}No talking, no mouthing words</span></div>
-        <div class="spotwrap"><div class="spot" id="spotSlot"></div><span class="spotlbl"><i></i>${esc(actor.name)} is acting${c.actor === g.you ? ' (you!)' : crew ? ' in the room' : ''}</span><span class="spothint">${esc(c.cat)} · ${c.words} ${c.words === 1 ? 'word' : 'words'}</span></div>
+        <div class="spotwrap"><div class="spot" id="spotSlot"></div><span class="spotlbl"><i></i>${esc(actor.name)} is acting${c.actor === g.you ? ' (you!)' : ''}</span><span class="spothint">${esc(c.cat)} · ${c.words} ${c.words === 1 ? 'word' : 'words'}</span></div>
         <div class="gotrow"><span class="muted">Got it:</span>${got || '<span class="muted">nobody yet</span>'}</div>`;
     }
   }

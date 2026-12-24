@@ -12,7 +12,7 @@
 // Couch play (Game-Launcher docs/COUCH.md): #watch=<table id> means watch that table from a
 // spectator seat (a friend's Watch button, or a TV); #tv=1 means this is a TV across the room,
 // so the body gets the class tv-mode (big shared board, no controls). #quiet=1 means this phone
-// scanned the TV's code, so it's in the same room: start with the mic and camera off. Report status 'over' when
+// scanned the TV's code, so it's likely in the same room: don't open the mic or camera until they say they're remote. Report status 'over' when
 // the game ends with you still at the table (starts the "What's next?" vote) and host: true for the host.
 // Same file in every game repo; the launcher side is public/friends.js in Game-Launcher
 // (docs/LAUNCHER_SYNC.md, "Who's at the table").
