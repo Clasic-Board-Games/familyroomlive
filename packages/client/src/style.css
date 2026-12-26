@@ -288,7 +288,7 @@ input:focus { border-color: var(--teal); }
 .cl.sys { color: var(--muted); font-style: italic; font-size: 12.5px; }
 #chatForm { display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
 #chatForm input { height: 34px; border-radius: 999px; font-size: 13.5px; }
-.chatfab { display: none; }
+.pbtn, .seatbar { display: none; }
 
 /* modal + toast */
 .modal { position: fixed; inset: 0; z-index: 60; background: rgba(6,8,22,.7); display: grid; place-items: center; padding: 16px; }
@@ -315,49 +315,11 @@ input:focus { border-color: var(--teal); }
   .top { padding: 8px 10px; gap: 6px; }
   .brand > b { font-size: 18px; }
   #hub .mename { display: none; }
-  .avbtn { padding: 0 9px; height: 36px; }
-  .avbtn .lb { display: none; }
   .icon { width: 36px; height: 36px; }
-  .clock { height: 36px; min-width: 42px; font-size: 18px; }
-  #table .logo { display: none; }
-  #leaveBtn { padding: 0 10px; }
   .hubgrid { padding: 12px; gap: 14px; }
   .hero { flex-direction: column; align-items: stretch; padding: 18px; }
   .hero h1 { font-size: 26px; }
   .heroBtns .btn { flex: 1; }
-  .tgrid { display: flex; flex-direction: column; padding: 8px; gap: 8px; overflow: auto; }
-  .cams.left { flex-direction: row; }
-  #camsL, #camsR { flex-direction: row; overflow-x: auto; gap: 6px; }
-  .cams.left { order: 0; }
-  .cams.right { order: 0; display: contents; }
-  #camsR { order: 1; }
-  .centre { order: 2; flex: 1; }
-  .cam { width: 96px; border-width: 2px; border-radius: 10px; }
-  .cam .cap { font-size: 11px; padding: 3px 5px; }
-  .cam .face .lb-av { width: 36px; height: 36px; }
-  .cam .cap .nm em { display: none; }
-  .stage { padding: 14px; border-radius: 16px; box-shadow: 0 0 0 4px #2A2E6E; min-height: 0; flex: none; }
-  .stage > :last-child { margin-block: 0; }
-  .centre.input .ctrl { order: -1; }
-  .tgrid { padding-bottom: calc(70px + var(--safe-b)); }
-  .ans { padding: 18px 14px 12px; gap: 6px; }
-  .ans .pts { font-size: 20px; }
-  .shead { margin-bottom: 8px; }
-  .stage h1 { font-size: 28px; }
-  .intro h1 { font-size: 38px; }
-  .prompt, .prompt.big, .fact { font-size: 20px; margin-bottom: 10px; }
-  .vs { grid-template-columns: 1fr; gap: 16px; }
-  .vsx { display: none; }
-  .ans { min-height: 0; }
-  .ans .txt { font-size: 19px; }
-  .srow { grid-template-columns: 22px 80px 1fr 56px 44px; gap: 6px; }
-  .pod { width: 100px; }
-  .ctrl { max-height: none; padding: 12px; }
-  .vbtns { grid-template-columns: 1fr; }
-  .chat { position: fixed; inset: auto 8px calc(70px + var(--safe-b)) 8px; height: 46vh; z-index: 50; display: none; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
-  body.chatopen .chat { display: flex; }
-  .chatfab { display: grid; place-items: center; position: fixed; right: 12px; bottom: calc(12px + var(--safe-b)); z-index: 51; width: 50px; height: 50px; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); font-size: 22px; cursor: pointer; }
-  .ctrl .skip { position: static; margin-top: 10px; }
 }
 
 /* ------------------------------------------------ Odd One Out */
@@ -412,7 +374,10 @@ input:focus { border-color: var(--teal); }
 /* ------------------------------------------------ Doodle Dupe */
 .dgrid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(240px, 1fr); gap: 18px; align-items: start; }
 .dpaper { background: #fff; border-radius: 16px; padding: 10px; box-shadow: 0 4px 0 #E4DCC8, 0 10px 24px rgba(31,35,64,.12); transform: rotate(-1deg); }
-.doodle { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; background: var(--cream); border-radius: 10px; }
+/* A drawing from a phone can be taller than it is wide: the paper hugs it, and leaves room for the controller. */
+.dpaper { --tall: 56vh; justify-self: center; width: min(100%, calc(var(--tall) * var(--shape, 1.333) + 20px)); }
+.centre:has(#ctrl .fbtn, #ctrl input) .dpaper { --tall: 40vh; }
+.doodle { display: block; width: 100%; margin: 0 auto; height: auto; aspect-ratio: var(--shape, 1.333); background: var(--cream); border-radius: 10px; }
 .dside { display: flex; flex-direction: column; gap: 10px; }
 .dside .dones { justify-content: flex-start; }
 .opts.col, .frev2.col { grid-template-columns: 1fr; }
@@ -421,12 +386,13 @@ input:focus { border-color: var(--teal); }
 .ctrl:has(#drawPad) { max-height: none; flex: 1 1 auto; }
 .centre:has(#drawPad) .stage { flex: 0 1 auto; max-height: 28vh; }
 .drawpad { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 12px; align-items: start; }
-.drawpad canvas { width: 100%; max-height: 52vh; aspect-ratio: 4 / 3; border-radius: 12px; background: var(--cream); touch-action: none; cursor: crosshair; display: block; object-fit: contain; }
+.drawpad canvas { width: min(100%, calc(min(52vh, 72vh - 225px) * var(--shape, 1.333))); margin: 0 auto; border-radius: 12px; background: var(--cream); touch-action: none; cursor: crosshair; display: block; }
 .dtools { display: flex; flex-direction: column; gap: 10px; }
 .pens { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .pen { aspect-ratio: 1; border-radius: 50%; border: 3px solid var(--panel2); cursor: pointer; }
 .pen.on { border-color: var(--teal); box-shadow: 0 0 0 2px var(--teal); }
 .dtools .row .btn { flex: 1; padding: 0 8px; }
+.dtools .btn i, .phoneq, .cwcount { display: none; }
 .dtools .btn.on { border-color: var(--teal); color: var(--teal); }
 .center { text-align: center; }
 
@@ -447,32 +413,11 @@ input:focus { border-color: var(--teal); }
 .tries s { color: var(--muted); }
 @keyframes blink { 50% { opacity: .25; } }
 
-@media (max-width: 760px) {
-  .cluegrid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
-  .cluecard { min-height: 0; padding: 8px; }
-  .cluecard .cl span { font-size: 16px; }
-  .oddrev, .dgrid { grid-template-columns: 1fr; gap: 10px; }
-  .accused b { font-size: 26px; }
-  .verdict { font-size: 17px; }
-  .bigcount b { font-size: 60px; }
-  .pn { width: 40px; height: 40px; font-size: 18px; }
-  .pcell { min-width: 40px; }
-  .pollctl { grid-template-columns: 1fr; gap: 10px; }
-  .ynb { flex: 1; }
-  .nbtn { width: 44px; height: 44px; }
-  .wordbox b, .actbox b { font-size: 28px; }
-  .drawpad { grid-template-columns: 1fr; }
-  .drawpad canvas { max-height: none; }
-  .pens { grid-template-columns: repeat(8, 1fr); }
-  .centre:has(#drawPad) .stage { max-height: none; }
-  .spot .cam { width: 100% !important; }
-}
 .drawpad { user-select: none; -webkit-user-select: none; }
-@media (max-width: 760px) { .ctrl:has(#drawPad) { flex: none; overflow: visible; } }
 
 /* TV mode (#tv=1 from a paired TV, Game-Launcher docs/COUCH.md): the TV sits in the audience and
    shows the stage and cameras big. The controller, chat and buttons stay on the phones. */
-.tv-mode #ctrl, .tv-mode #chat, .tv-mode #chatFab, .tv-mode #leaveBtn, .tv-mode #micBtn, .tv-mode #camBtn, .tv-mode #tableAv { display: none !important; }
+.tv-mode #ctrl, .tv-mode #chat, .tv-mode #leaveBtn, .tv-mode #micBtn, .tv-mode #camBtn, .tv-mode #tableAv { display: none !important; }
 .tv-mode body, body.tv-mode { cursor: none; }
 /* table.ts picks --fit: the biggest size that doesn't scroll. */
 .tv-mode .stage > * { zoom: var(--fit, 1); }
@@ -508,7 +453,6 @@ button.cwcard:hover { border-color: var(--teal); }
 .cwlog .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
 .cwclue { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .cwclue input { flex: 1 1 180px; min-height: 46px; border-radius: 12px; border: 3px solid var(--line); padding: 0 12px; font: 600 18px Fredoka, sans-serif; }
-@media (max-width: 760px) { .cwwrap { grid-template-columns: 1fr; } .cwcard { min-height: 48px; } }
 
 /* ---------- Buzz Off! ---------- */
 .buzzq { display: flex; flex-direction: column; gap: 14px; }
@@ -582,17 +526,6 @@ button.cwcard:hover { border-color: var(--teal); }
 .gslide output { font: 700 44px/1 Fredoka, sans-serif; color: var(--amber); }
 .gslide input { width: 100%; height: 36px; padding: 0; border: 0; background: transparent; accent-color: var(--amber); }
 
-@media (max-width: 760px) {
-  .crowd .tgrid { grid-template-columns: minmax(0, 1fr); }
-  .crowd #camsL { display: flex; }
-  .crowd .srows, .crowd .frev { display: flex; flex-direction: column; }
-  .vs.many { grid-template-columns: 1fr; }
-  .ggrid.pick { grid-template-columns: 1fr 1fr; }
-  .buzzopts { grid-template-columns: 1fr; }
-  .cwgrid { gap: 4px; }
-  .cwcard { padding: 4px 1px; border-width: 2px; font-size: 11.5px !important; overflow-wrap: anywhere; }
-}
-
 /* ---------- In the room, or somewhere else? In-room players have no mic, no camera and no camera tile ---------- */
 #table [hidden] { display: none !important; }
 .places { gap: 12px; }
@@ -608,13 +541,6 @@ button.cwcard:hover { border-color: var(--teal); }
 .inroom { width: 100%; min-height: 220px; display: grid; place-items: center; align-content: center; gap: 8px; border-radius: 20px; border: 5px solid var(--c); background: color-mix(in srgb, var(--c) 18%, #fff); color: #1F2340; text-align: center; padding: 20px; }
 .inroom .lb-av { width: 110px; height: 110px; margin: 0; }
 .inroom b { font: 600 34px Fredoka, sans-serif; }
-@media (max-width: 760px) {
-  .cam.here { width: auto; min-width: 110px; }
-  #placeBtn { padding: 0 9px; }
-  .inroom { min-height: 130px; padding: 12px; }
-  .inroom .lb-av { width: 56px; height: 56px; }
-  .inroom b { font-size: 22px; }
-}
 /* A few remote players among people in the room: their video gets the full width of the column. */
 .cam.here { align-self: start; }
 @media (min-width: 761px) { .crowd .cams:has(.here):not(:has(.cam:not(.here):nth-child(5))) .cam:not(.here) { grid-column: 1 / -1; } }
@@ -683,11 +609,6 @@ button.cwcard:hover { border-color: var(--teal); }
 .cam.pgin-roll { border-color: var(--amber); box-shadow: 0 0 0 4px rgba(255,178,56,.35); }
 .cam.pgin-roll .badge { background: var(--amber); }
 .introart { width: min(260px, 40vw); height: auto; }
-@media (max-width: 760px) {
-  .pgctl { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .pgbig { font-size: 46px; }
-  .stage.pgstage { flex: none; }
-}
 @media (prefers-reduced-motion: reduce) { .hot .pgpig { animation: none; } .pgbody { transition: none; } }
 
 /* ---------- Dropped connection: this covers the table until the seat is back ---------- */
@@ -712,7 +633,6 @@ button.cwcard:hover { border-color: var(--teal); }
 .nextgame b { font: 600 18px Fredoka, sans-serif; color: var(--amber); }
 .nextgame:not(:disabled):hover, .nextgame:focus-visible { border-color: var(--teal); }
 .nextgame:disabled { opacity: .5; cursor: default; }
-@media (max-width: 760px) { .nextgames { grid-template-columns: 1fr 1fr; gap: 8px; } .nextgame { padding: 10px; } .nextgame span { font-size: 12px; } }
 .wseat .rk { font-size: 13px; font-weight: 700; color: #4A4E75; line-height: 1.25; }
 .wseat .rk b { color: #8A5300; }
 .wseat .rk.none { color: #8B8778; }

@@ -5,7 +5,11 @@
 //                     { fgl: 1, type: 'table', table }           the table you sit at (null when you leave)
 //                     { fgl: 1, type: 'invite' }                 open the launcher's invite picker
 //                     { fgl: 1, type: 'kicked', playerId }       the host removed someone; a guest's pass ends too
-//   launcher -> game  { fgl: 1, type: 'lobby', tableId, members, invites }
+//                     { fgl: 1, type: 'phone-menu', on }         the game shows its own bar and menu (or stopped), so on a
+//                                                                phone the launcher can put its floating buttons away
+//                     { fgl: 1, type: 'open', what }             open the launcher's 'friends' list or its 'menu' (top bar)
+//   launcher -> game  { fgl: 1, type: 'phone-menu', ok }         it did; no answer from launchers that can't
+//                     { fgl: 1, type: 'lobby', tableId, members, invites }
 //                     members: everyone in the family, with their launcher avatar
 //                     invites: friends invited to this table (status sent | later | joined | declined)
 // A friend who accepts an invite opens the game with #join=<table id> in the address.
@@ -31,6 +35,8 @@ let lobbyTable: string | null = null;
 let current: TableReport | null = null;
 let lastSent = '';
 let connected = false;
+let menuOn = false;
+let menuOk = false;
 let joinAsk: string | null = null;
 let watchAsk: string | null = null;
 
@@ -59,6 +65,7 @@ window.addEventListener('message', e => {
   const m = e.data;
   if (!m || m.fgl !== 1) return;
   if (m.type === 'welcome') { connected = true; lastSent = ''; if (current) bridge.setTable(current); notify(); }
+  if (m.type === 'phone-menu') { menuOk = m.ok === true; notify(); }
   if (m.type === 'lobby') {
     connected = true;
     members = new Map((Array.isArray(m.members) ? m.members : []).map((p: LobbyPerson) => [String(p.id), p]));
@@ -107,6 +114,13 @@ export const bridge = {
     if (!current) { invites = []; lobbyTable = null; }
     post({ type: 'table', table: current });
   },
+
+  /** The game is showing its own bar and menu, so the launcher needn't float its buttons over it. */
+  setMenu(on: boolean) { if (on === menuOn) return; menuOn = on; if (!on) menuOk = false; post({ type: 'phone-menu', on }); },
+  /** True once the launcher has put its floating buttons away. Until then, keep clear of the corners. */
+  get ownMenu() { return menuOn && menuOk; },
+  /** Open the launcher's friends list or its top bar (only while ownMenu). */
+  openLauncher(what: 'friends' | 'menu') { post({ type: 'open', what }); },
 
   /** Ask the launcher to open its invite picker for your table. */
   openInvite() { post({ type: 'invite' }); },

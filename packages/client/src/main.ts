@@ -1,10 +1,12 @@
 import './style.css';
+import './phone.css';
 import { devLogin, readLaunchToken, type Me } from './auth.js';
 import { DEV_LOGIN } from './config.js';
 import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
 import { loadLauncher } from './launcher.js';
 import { lastTable, resume } from './net.js';
+import { read } from './phone.js';
 import { $, toast } from './ui.js';
 import * as hub from './hub.js';
 import * as table from './table.js';
@@ -13,6 +15,7 @@ export type View = 'signin' | 'hub' | 'table';
 export function show(v: View) {
   for (const id of ['signin', 'hub', 'table']) $(`#${id}`).classList.toggle('on', id === v);
   document.body.dataset.view = v;
+  read();
 }
 
 let me: Me | null = null;

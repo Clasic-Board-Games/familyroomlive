@@ -50,7 +50,12 @@ Tables of 9 to 20 play shorter rounds (`isBig` in `packages/rules/src/engine.ts`
 | Piggy Panic | Nothing. Everyone gets 3 seconds to bank after each risky roll, then the next person has 10 seconds to throw (4 if they let the clock do it last time) |
 
 A TV (launcher token role `tv`) only shows the table: it isn't in the audience list and can't vote. The stage on a TV
-scales itself to the biggest size that fits. 
+scales itself to the biggest size that fits.
+
+Phones get their own table screens (`packages/client/src/phone.ts` and `phone.css`), upright, sideways and on an opened
+fold phone: one slim bar with everyone in it, and the rest of the screen for the game. Computers and TVs use `style.css`
+alone. A Doodle Dupe drawing takes the shape of the screen it was drawn on, so `shapes` travels with the drawings.
+
 Tables with more than 8 people, tables on a TV, and phones that scanned the TV's code (`#quiet=1`) ask each player
 "Where are you playing from?". **In the room** means no mic, no camera, no camera button and no camera tile, just a small
 name row. **Somewhere else** joins the call with mic and camera. The TV plays the remote players' video and sound. Players

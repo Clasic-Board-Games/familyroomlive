@@ -297,7 +297,10 @@ export class ShowRoom extends Room {
   private inGallery() { return !!this.game && ['gallery', 'galleryReveal'].includes(this.game.phase.k); }
   private galleryArt(): GalleryArt {
     const d = this.game!.doodle!;
-    return { drawings: Object.fromEntries(d.gallery.map(seat => [seat, d.drawings[seat] ?? []])) };
+    return {
+      drawings: Object.fromEntries(d.gallery.map(seat => [seat, d.drawings[seat] ?? []])),
+      shapes: Object.fromEntries(d.gallery.map(seat => [seat, d.shapes[seat]])),
+    };
   }
 
   private finish() {

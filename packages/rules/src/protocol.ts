@@ -52,7 +52,7 @@ export interface TableView {
   now: number;
 }
 
-/** Doodle Dupe gallery: every drawing in it, sent once when the gallery opens (seat number to strokes). */
-export interface GalleryArt { drawings: Record<number, Stroke[]> }
+/** Doodle Dupe gallery: every drawing in it and its shape, sent once when the gallery opens (by seat number). */
+export interface GalleryArt { drawings: Record<number, Stroke[]>; shapes: Record<number, number> }
 
 export interface ChatLine { at: number; id: string; name: string; text: string; sys?: boolean }

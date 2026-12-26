@@ -1,0 +1,307 @@
+/* The table on a phone (body.phone, set in phone.ts). Upright: one bar on top, the game under it, buttons at the bottom.
+   Sideways (body.land): the bar runs down the left edge and the buttons sit beside the stage. Nothing floats over the game. */
+.phone[data-view=table] { overflow: hidden; overscroll-behavior: none; }
+.phone #table { --gap: 8px; }
+
+/* ---- the bar */
+.phone #table .top { padding: 6px 8px; gap: 5px; border: 0; background: none; backdrop-filter: none; flex-wrap: wrap; }
+.phone #table .top .brand, .phone #table .top .grow, .phone #placeBtn, .phone #tableAv, .phone #leaveBtn, .phone #camsL, .phone #camsR { display: none; }
+.phone .pbtn, .phone #table .avbtn { flex: none; width: 38px; height: 42px; padding: 0; border-radius: 13px; display: grid; place-items: center; cursor: pointer; }
+.phone .pbtn { position: relative; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.phone #table .avbtn { border-width: 2px; }
+.phone .avbtn .lb { display: none; }
+#chatDot { position: absolute; top: -3px; right: -3px; width: 13px; height: 13px; border-radius: 50%; background: var(--coral); border: 2px solid var(--bg); }
+.phone .clock { flex: none; height: 42px; min-width: 45px; padding: 0 5px; font-size: 20px; }
+.phone .seatbar { flex: 1 1 0; min-width: 0; display: flex; gap: 5px; align-items: center; overflow: auto; padding: 5px 3px; scrollbar-width: none; }
+.phone:not(.land):not(.handsfree) .seatbar { mask-image: linear-gradient(90deg, #000 calc(100% - 12px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 12px), transparent); }
+.phone .seatbar::-webkit-scrollbar { display: none; }
+.seatbar .cam { width: 32px; height: 32px; overflow: visible; border: 0; border-radius: 50%; background: none; box-shadow: 0 0 0 2px var(--c); }
+.seatbar .cam .vid { width: 100%; height: 100%; aspect-ratio: auto !important; margin: 0; border-radius: 50%; overflow: hidden; }
+.seatbar .cam .face { display: grid; place-items: center; }
+.seatbar .cam .face .lb-av { width: 32px !important; height: 32px !important; box-shadow: none; }
+.seatbar .cam .botface { font-size: 21px; line-height: 1; }
+.seatbar .cam .cap { display: none; }
+.seatbar .cam .badge { position: absolute; top: auto; right: -5px; bottom: -4px; min-width: 17px; height: 17px; margin: 0; padding: 0 3px; font-size: 10px; line-height: 1; }
+.seatbar .cam.talk { box-shadow: 0 0 0 3px var(--good); }
+/* Nothing to tap right now: bigger faces with names and scores, in a row of their own. */
+.phone.handsfree:not(.land) .seatbar, .phone.corners:not(.land) .seatbar { order: 9; flex: 1 0 100%; }
+.phone.handsfree:not(.land) .clock, .phone.corners:not(.land) .clock { margin-right: auto; }
+.phone.handsfree:not(.land) .seatbar .cam { width: 84px; height: auto; flex: none; border-radius: 12px; overflow: hidden; background: var(--panel); }
+.phone.handsfree:not(.land) .seatbar .vid { aspect-ratio: 4 / 3 !important; height: auto; border-radius: 0; }
+.phone.handsfree:not(.land) .seatbar .cap { display: flex; font-size: 11.5px; padding: 2px 6px; background: rgba(10,12,30,.85); }
+.phone.handsfree:not(.land) .seatbar .cap .mic, .phone.handsfree:not(.land) .seatbar .cap em { display: none; }
+.phone.handsfree:not(.land) .seatbar .badge { bottom: auto; top: 4px; right: 4px; }
+.phone.handsfree:not(.land) .seatbar .cam.here .vid { width: 100%; aspect-ratio: 4 / 3 !important; }
+
+.phone.land #table { flex-direction: row; }
+.phone.land #table .top { flex-direction: column; flex-wrap: nowrap; width: 58px; padding: 8px max(8px, env(safe-area-inset-left)) 8px 8px; box-sizing: content-box; width: 42px; }
+.phone.land .pbtn, .phone.land #table .avbtn { width: 42px; height: 36px; }
+.phone.land .seatbar { flex-direction: column; min-height: 0; width: 46px; padding: 3px 4px; }
+.phone.land .seatbar .cam { flex: none; }
+.phone.land .clock { width: 42px; min-width: 0; font-size: 18px; height: 36px; }
+
+/* The launcher still floats its buttons over these corners: keep out of them. */
+.phone.corners:not(.land) #table .top { padding-right: 160px; row-gap: 2px; min-height: 60px; }
+.phone.corners:not(.land) #table .top .seatbar { margin-right: -152px; }
+.phone.corners-low:not(.land) .tgrid { padding-bottom: 50px !important; }
+.phone.corners-low.land #table .top { padding-bottom: 52px; }
+.phone.corners.land .centre > .ctrl { padding-top: 50px; }
+.phone.corners.land .centre.solo > .ctrl, .phone.corners.land .centre.msgonly > .stage { margin-top: 50px; padding-top: 0; }
+
+/* ---- stage and controller */
+.phone .tgrid, .phone.crowd .tgrid { flex: 1; min-width: 0; min-height: 0; display: flex; padding: 2px var(--gap) calc(10px + var(--safe-b)); overflow: hidden; }
+.phone .cams.left { display: none; }
+.phone .cams.right { display: contents; }
+.phone .centre { flex: 1; gap: 10px; overflow: hidden auto; overscroll-behavior: contain; }
+.phone.land .tgrid { padding: 8px max(8px, env(safe-area-inset-right)) 8px 0; }
+.phone.land .centre { flex-direction: row; overflow: hidden; }
+.phone .stage { flex: 1 0 auto; padding: 14px; border-radius: 18px; box-shadow: none; overflow: visible; }
+.phone .stage.pgstage { flex: none; overflow: hidden; }
+.phone.land .stage, .phone.land .stage.pgstage { flex: 1 1 0; min-width: 0; overflow: auto; }
+.phone.land .stage.pgstage { overflow: hidden; }
+.phone .ctrl { flex: none; max-height: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+.phone.land .ctrl { width: min(44%, 400px); overflow: auto; }
+
+.phone .input .ctrl .skip, .phone .solo .ctrl .skip { display: none; }
+.phone .ctrl .btn { height: 52px; border-radius: 16px; }
+.phone .ctrl .skip { position: static; display: flex; height: 38px; margin: 6px auto 0; }
+/* A text box goes first, so the keyboard never covers it. */
+.phone:not(.land) .centre.typing .ctrl { order: -1; }
+.phone .centre.solo .stage { display: none; }
+.phone .centre.solo .ctrl { flex: 1 0 auto; width: 100%; display: flex; flex-direction: column; }
+.phone .cbody { display: flex; flex-direction: column; gap: 9px; }
+.phone .solo .cbody { flex: 1 0 auto; }
+.phone.land .centre.solo .ctrl { flex: 1 1 0; min-height: 0; overflow: auto; }
+/* Only a line to read under the stage. */
+.phone.land .centre.msgonly { flex-direction: column; }
+.phone.land .centre.msgonly .stage { flex: 1 1 0; min-height: 0; }
+.phone.land .centre.msgonly .ctrl { width: 100%; }
+.phone.land .msgonly .cmsg { flex-direction: row; justify-content: center; align-items: baseline; padding: 0; }
+.phone.land .msgonly .cmsg b { font-size: 17px; }
+.phone.land .msgonly .ctrl .skip { height: 34px; margin: 4px auto 0; }
+
+.phone .phoneq { display: flex; flex-direction: column; justify-content: center; gap: 8px; flex: 1 1 auto; min-height: 90px; padding: 16px; border-radius: 20px; background: var(--cream); color: var(--ink); text-align: center; }
+.phoneq small { color: #C93F2B; font: 600 13px Fredoka, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.phoneq b { font: 600 25px/1.2 Fredoka, sans-serif; overflow-wrap: anywhere; }
+.phoneq .blank { color: #D8452F; }
+.phone .ask { font-size: 18px; margin: 0; }
+.phone .ask.wide { display: none; }
+/* Sideways: the question on the left, the answers on the right. */
+.phone.land .solo .cbody:has(> .phoneq) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: center; gap: 10px 14px; min-height: 100%; }
+.phone.land .solo .cbody > .phoneq { grid-row: 1 / span 6; min-height: 0; }
+.phone.land .solo .cbody:has(> .phoneq) > :not(.phoneq) { grid-column: 2; }
+
+/* ---- typing an answer */
+.phone .pads { display: flex; flex-direction: column; gap: 12px; }
+.phone .pad { padding: 0; background: none; border-radius: 0; gap: 10px; }
+.phone .pad.sent { outline: 0; padding: 10px 12px; border-radius: 16px; background: var(--panel); }
+.phone .solo .pad:not(.sent) .pq { padding: 18px 16px; border-radius: 20px; background: var(--cream); color: var(--ink); text-align: center; font-size: 23px; line-height: 1.2; }
+.phone .solo .pad:not(.sent) .pq .blank { color: #D8452F; }
+.phone .pad .pi input, .phone .cwclue input { height: 54px; border-radius: 16px; font-size: 18px; border-color: var(--teal); }
+.phone.land .solo .pads { flex-direction: row; }
+.phone.land .solo .pads .pad { flex: 1; min-width: 0; }
+.phone.land .solo .pads .pad:only-child, .phone.land .solo .cbody > .pad:only-child { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 14px; }
+.phone.land .solo .pad:only-child .pq { padding-block: 32px; }
+
+/* ---- picking an answer */
+.phone .vbtns, .phone .fbtns { display: grid; grid-template-columns: 1fr; gap: 9px; }
+.phone .vbtn { min-height: 66px; padding-block: 10px; }
+.phone .fbtn { min-height: 54px; font-size: 17px; }
+.phone .fbtn em { font-size: 15px; }
+.phone.land .vbtn, .phone.land .fbtn { min-height: 50px; }
+.phone.land .solo .cbody:not(:has(> .phoneq)) .fbtns { grid-template-columns: 1fr 1fr; }
+.phone .buzzbtns { gap: 10px; }
+.phone .buzzbtn { flex-direction: column; justify-content: center; text-align: center; min-height: 118px; font-size: 21px; padding: 10px 8px; }
+.phone.land .buzzbtn { min-height: 0; }
+.phone.land .solo .cbody > .buzzbtns { grid-row: 1 / span 6; min-height: 340px; min-height: calc(100vh - 24px); }
+.phone.land .solo .cbody:has(> .buzzbtns) { align-content: stretch; }
+
+/* ---- Doodle Dupe */
+.phone:not(.land) .centre:has(#drawPad), .phone .centre:has(#drawPad) .ctrl { overflow: hidden; }
+.phone .centre:has(#drawPad) .ctrl { flex: 1 1 0; min-height: 0; }
+.phone .cbody:has(#drawPad) { min-height: 0; flex: 1 1 0; }
+.phone .drawhead { flex: none; margin: 0; padding: 7px 12px; border-radius: 14px; background: var(--amber); color: #3A2400; gap: 0; }
+.phone .drawhead b { font-size: 20px; line-height: 1.15; color: inherit; }
+.phone .drawhead .lbl { display: none; }
+.phone .drawhead .muted { color: inherit; opacity: .8; font-size: 12.5px; font-weight: 800; }
+.phone .drawpad { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.phone .paper { position: relative; flex: 1 1 0; min-height: 0; min-width: 0; }
+.phone .drawpad canvas { position: absolute; inset: 0; margin: auto; border-radius: 16px; }
+.phone .dtools { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 9px 8px; align-items: center; }
+.phone .pens { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 4px; }
+.phone .pen { flex: 0 1 42px; aspect-ratio: 1; padding: 0; border-color: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+.phone .pen.on { border-color: var(--bg); box-shadow: 0 0 0 3px var(--teal); }
+.phone .dtools .row { flex-wrap: nowrap; gap: 3px; }
+.phone .dtools .row .btn { flex: none; width: 42px; height: 50px; padding: 0; border: 0; background: var(--panel); }
+.phone .dtools .row .btn span { display: none; }
+.phone .dtools .row .btn i { display: grid; }
+.phone .widths .btn i { width: var(--d); height: var(--d); border-radius: 50%; background: var(--text); }
+.phone .dtools .widths .btn.on { background: var(--line); box-shadow: inset 0 0 0 2px var(--teal); }
+.phone .dtools .btn.wide { padding: 0 6px; font-size: 18px; }
+.phone.land .drawpad { flex-direction: row; }
+.phone.land .cbody:has(#drawPad) { gap: 8px; }
+.phone.land .drawhead { flex-direction: row; justify-content: center; align-items: baseline; gap: 10px; padding: 5px 12px; }
+.phone.land .dtools { width: 200px; grid-template-columns: 1fr; align-content: end; gap: 10px; }
+.phone.land .pens { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; justify-items: center; }
+.phone.land .pen { width: 40px; }
+.phone.land .dtools .row .btn { flex: 1; height: 46px; }
+.phone .dgrid { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.phone .dpaper { width: 100%; transform: none; padding: 0; background: none; box-shadow: none; }
+.phone .doodle { width: min(100%, calc(46vh * var(--shape, 1.333))); box-shadow: 0 0 0 2px #E4DCC8; }
+.phone:not(.land) .input .stage .doodle { width: min(100%, calc(38vh * var(--shape, 1.333))); }
+.phone .stage:has(.dpaper) .shead { margin-bottom: 6px; }
+.phone .input .dside { display: none; }
+.phone.land .input .stage:has(.dpaper), .phone.land .input .stage .dgrid { justify-content: center; }
+.phone.land .doodle { width: min(100%, calc((100vh - 74px) * var(--shape, 1.333))); }
+.phone.land .centre:not(.input) .dgrid { display: grid; grid-template-columns: 1fr 1fr; }
+.phone.land .centre:not(.input) .doodle { width: min(100%, calc(62vh * var(--shape, 1.333))); }
+.phone .gcard .doodle { width: 100%; aspect-ratio: 4 / 3; box-shadow: none; }
+.phone .ggrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+
+/* ---- Camera Charades */
+.phone .spotwrap { flex: 1; }
+.phone .spot { width: 100%; min-width: 0; min-height: 100px; }
+.phone .spot .cam { border-width: 3px; border-radius: 16px; box-shadow: none; }
+.phone .spot .cam .cap { display: none; }
+.phone .spot .cam .face .lb-av { width: 96px; height: 96px; }
+.phone.land .spot { width: min(100%, calc((100vh - 170px) * 4 / 3)); }
+.phone .spotlbl { font-size: 14px; padding: 4px 12px; }
+.phone .actbox { margin: 0; padding: 12px; border-radius: 18px; background: var(--amber); color: #3A2400; }
+.phone .actbox b { color: inherit; font-size: 32px; line-height: 1.1; }
+.phone .actbox .lbl, .phone .actbox > .muted { color: inherit; opacity: .8; }
+.phone .actbox .row { margin-top: 10px; gap: 8px; }
+.phone .actbox .row .muted { color: inherit; font-weight: 800; }
+.phone .actbox .btn.ghost { border-color: rgba(58,36,0,.45); color: inherit; }
+.phone .inroom { min-height: 130px; padding: 12px; }
+.phone .inroom .lb-av { width: 56px; height: 56px; }
+.phone .inroom b { font-size: 22px; }
+
+/* ---- Odd One Out */
+.phone .wordbox { margin: 0 0 10px; padding: 10px 12px; border-radius: 18px; background: var(--cream); }
+.phone .wordbox .lbl { color: #C93F2B; }
+.phone .wordbox b { font-size: 32px; line-height: 1.1; color: var(--ink); }
+.phone .wordbox .muted { color: #5B5F86; }
+.phone .cluegrid, .phone.crowd .cluegrid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 7px; }
+.phone .cluecard { min-height: 0; padding: 7px 10px; }
+.phone .cluecard .cl span { font-size: 17px; }
+.phone .oddtop { margin-bottom: 8px; }
+.phone .oddrev { grid-template-columns: 1fr; gap: 10px; }
+.phone.land .oddrev { grid-template-columns: 1fr 1.4fr; }
+.phone .accused { padding: 12px; }
+.phone .accused b { font-size: 26px; }
+.phone .verdict { font-size: 17px; }
+
+/* ---- Family Poll */
+.phone .pollctl { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+.phone .pollctl .ask { margin-bottom: 8px; }
+.phone .ynb { flex: 1; width: auto; height: 60px; border-radius: 16px; font-size: 22px; }
+.phone .nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); }
+.phone .nums:has(.gslide) { display: block; }
+.phone .nbtn { width: 100%; height: 54px; border-radius: 14px; font-size: 22px; }
+.phone .bigcount b { font-size: 60px; }
+.phone .pn { width: 40px; height: 40px; font-size: 18px; }
+.phone .pline { flex-wrap: nowrap; }
+.phone .pcell { flex: 1 1 0; min-width: 0; max-width: 90px; }
+.phone .pg { width: 100%; }
+.phone .pg .chip { display: block; max-width: 100%; padding: 2px 6px; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Codeword Crew */
+.phone .cwwrap { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.phone.land .cwwrap { display: grid; grid-template-columns: minmax(0, 1fr) 200px; }
+.phone .cwcount { display: flex; gap: 8px; }
+.phone .cwcount span { flex: 1; padding: 5px 10px; border-radius: 12px; border: 2px solid var(--c); font-weight: 800; font-size: 13.5px; display: flex; justify-content: space-between; gap: 6px; }
+.phone .cwcount b { font: 600 16px Fredoka, sans-serif; white-space: nowrap; }
+.phone .cbody:has(.cwgrid) .ask { padding: 9px 12px; border-radius: 14px; background: var(--amber); color: #3A2400; text-align: center; font-size: 17px; line-height: 1.2; }
+.phone .cbody:has(.cwgrid) .ask .muted { color: inherit; opacity: .8; font: 800 13px Nunito, sans-serif; }
+.phone .cwgrid { gap: 5px; }
+.phone .cwcard { min-height: 50px; padding: 4px 1px; border-width: 2px; font-size: clamp(10.5px, 3.15vw, 19px); overflow: visible; }
+/* A clue-giver's colors as fills: thin borders are hard to tell apart this small. */
+.phone .cwcard.crew0:not(.up) { background: #FFD3CB; }
+.phone .cwcard.crew1:not(.up) { background: #B5F1E7; }
+.phone .cwcard.trap:not(.up) { background: #1F2340; color: #FFF8EE; }
+.phone .cwcard .by { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; letter-spacing: 0; }
+.phone .solo .cwgrid { flex: 1 0 auto; grid-auto-rows: 1fr; }
+.phone .solo .cwcard { font-size: clamp(10.5px, 3.15vw, 19px); }
+.phone .cwclue { display: flex; flex-direction: column; align-items: stretch; margin: 0; gap: 9px; }
+.phone .cwclue input { flex: none; min-height: 54px; width: 100%; }
+.phone .cwclue .nums { grid-template-columns: repeat(4, 1fr); }
+.phone.land .cwcard, .phone.land .solo .cwcard { min-height: 40px; font-size: clamp(11px, 1.6vw, 17px); }
+.phone.land .solo .cbody:has(> .cwgrid) { display: grid; grid-template-columns: minmax(0, 1fr) 230px; grid-template-rows: auto auto auto 1fr; gap: 8px 12px; min-height: 100%; }
+.phone.land .solo .cbody > .cwgrid { grid-column: 1; grid-row: 1 / span 4; }
+.phone.land .solo .cbody:has(> .cwgrid) > :not(.cwgrid) { grid-column: 2; }
+.phone.land .solo .cwcount { flex-direction: column; gap: 5px; }
+
+/* ---- the stage's own text */
+.phone .shead { margin-bottom: 8px; gap: 8px; }
+.phone .stage .kicker { font-size: 13px; }
+.phone .stage h1 { font-size: 28px; }
+.phone .stage h2 { font-size: 22px; }
+.phone .intro { padding: 0; }
+.phone .intro h1 { font-size: 40px; }
+.phone .intro p { font-size: 18px; }
+.phone.land .introart { width: 120px; }
+/* Reveals can be taller than the screen: the real answer comes first. */
+.phone .frev2 .truth { order: -1; }
+.phone .prompt, .phone .prompt.big, .phone .fact { font-size: 22px; margin: 4px auto 10px; }
+.phone .prompt.big { font-size: 26px; }
+.phone:not(.land) .vs, .phone:not(.land) .vs.many { grid-template-columns: 1fr; gap: 18px; }
+.phone:not(.land) .vsx { display: none; }
+.phone .ans, .phone .vs.many .ans { min-height: 0; padding: 18px 14px 12px; gap: 6px; }
+.phone .ans .txt { font-size: 20px; }
+.phone .ans .pts { font-size: 20px; }
+.phone .buzzopts { grid-template-columns: 1fr; gap: 8px; }
+.phone.land .buzzopts { grid-template-columns: 1fr 1fr; }
+.phone .buzzopt { font-size: 18px; padding: 9px 12px; }
+.phone.crowd .srows, .phone.crowd .frev { display: flex; flex-direction: column; }
+.phone .srow, .phone.crowd .srow { grid-template-columns: 22px minmax(76px, auto) minmax(0, 1fr) auto 44px; gap: 7px; }
+.phone .pod { width: 100px; }
+.phone.land .pod.p1 { height: 120px; } .phone.land .pod.p2 { height: 98px; } .phone.land .pod.p3 { height: 84px; }
+
+/* ---- Piggy Panic */
+.phone:not(.land) .centre:has(.pgctl) { overflow: hidden; }
+.phone .centre:has(.pgctl) .ctrl { flex: 1 1 0; display: flex; }
+.phone.land .centre:has(.pgctl) .ctrl { flex: none; }
+.phone .pgctl { flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.phone .pgbig { font-size: 46px; }
+.phone .pgbank { flex: 1 1 118px; min-height: 90px; max-height: 260px; margin-bottom: 8px; }
+.phone .pgroll { flex: 0 1 84px; min-height: 62px; margin-bottom: 7px; }
+
+/* ---- waiting for the show, and picking the next one */
+.phone .wseats, .phone.crowd .wseats { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 7px; }
+.phone .wseat { padding: 10px 6px 8px; border-radius: 14px; }
+.phone .wseat b { font-size: 14px; }
+.phone .hostctl .hgrid { grid-template-columns: 1fr; }
+.phone .hostctl .seg button { min-height: 40px; }
+.phone .hostctl > .row { position: sticky; bottom: -1px; z-index: 2; padding: 8px 0 2px; background: var(--bg); }
+/* Upright, the row sticks to the whole page and not only to the settings, so Start is there from the first look. */
+.phone:not(.land) .ctrl:has(> .hostctl), .phone:not(.land) .hostctl { display: contents; }
+.phone:not(.land) .hostctl > .row { order: 1; padding-bottom: 8px; }
+.phone .hostctl > .row .grow { display: none; }
+.phone .hostctl > .row .btn { flex: 1 1 auto; padding: 0 12px; }
+.phone .hostctl > .row .small { order: -1; flex: 1 0 100%; text-align: center; }
+.phone .hostctl > .row .btn.big { flex: 1 0 100%; height: 56px; }
+.phone .nextgames { grid-template-columns: 1fr 1fr; gap: 8px; }
+.phone .nextgame { padding: 10px; }
+.phone .nextgame span { font-size: 12px; }
+
+/* The end: the host's two choices stay in reach under the results. */
+.phone .msgonly .ctrl:has(.btn.big) { position: sticky; bottom: -1px; z-index: 2; padding: 6px 0 0; background: var(--bg); }
+.phone .msgonly .ctrl .row:has(.btn.big) { flex-wrap: nowrap; }
+.phone .msgonly .ctrl .btn.big { flex: 1; padding: 0 8px; font-size: 17px; line-height: 1.1; white-space: normal; }
+
+/* ---- chat and menus */
+.phone .chat { position: fixed; inset: 60px 8px auto; height: min(46vh, 420px); z-index: 50; display: none; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.phone.land .chat { inset: 8px 8px 8px auto; width: 360px; height: auto; }
+.phone.chatopen .chat { display: flex; }
+.phone #chatForm input { height: 44px; font-size: 16px; }
+.phone #chatForm .btn { height: 44px; }
+.phone.chatopen #chatBtn { background: var(--teal); color: #05312C; }
+.menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.menu .btn { height: 56px; border-radius: 16px; white-space: normal; line-height: 1.15; }
+.phone .sheet { max-height: calc(100% - 8px); padding: 18px; }
+.phone .sheet .row2 .btn { height: 52px; border-radius: 16px; padding: 0 8px; }
+.phone .modal { padding: 8px; }
+.phone:not(.land) .sheet .row2:has(.seg) { grid-template-columns: 1fr; }
+.phone .sheet #hGo { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 12px 0 8px var(--panel); }
+.phone .sheet > *, .phone .sheet .fl > input { flex-shrink: 0; }
+.phone .sheet .fl > input { flex-basis: 44px; }

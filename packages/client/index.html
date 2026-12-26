@@ -64,12 +64,15 @@
 <section id="table" class="view">
   <div class="backing" id="backing" role="status" hidden><div class="spin"></div><b>Getting you back to your seat…</b><span>Your seat and score are saved.</span><button class="btn ghost small" id="backQuit">Leave the table</button></div>
   <header class="top">
+    <button class="pbtn" id="menuBtn" title="Menu" aria-label="Menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="seatbar" id="seatBar"></div>
     <div class="brand"><div class="logo"></div><div class="tname"><b id="tName"></b><span id="tSub"></span></div></div>
     <div class="grow"></div>
     <div class="clock" id="clock" hidden></div>
     <button class="btn ghost small" id="placeBtn" title="In the room, or somewhere else?" hidden></button>
     <button class="avbtn" id="micBtn" title="Microphone"></button>
     <button class="avbtn" id="camBtn" title="Camera"></button>
+    <button class="pbtn" id="chatBtn" title="Chat" aria-label="Chat"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg><i id="chatDot" hidden></i></button>
     <button class="icon" id="tableAv" title="Audio and video settings" aria-label="Audio and video settings">⚙</button>
     <button class="btn ghost small" id="leaveBtn">Leave</button>
   </header>
@@ -87,7 +90,6 @@
       </section>
     </aside>
   </div>
-  <button class="chatfab" id="chatFab" aria-label="Chat">💬</button>
 </section>
 
 <div id="M" class="modal" hidden></div>

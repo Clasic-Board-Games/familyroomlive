@@ -155,7 +155,7 @@ describe('show and bots', () => {
 });
 
 /* ------------------------------------------------------------------ the newer games */
-import { CHARADES, DOODLES, PAIRS, POLLS, guessMatches, cleanStrokes, oddWords, rankable } from '../src/index.js';
+import { CHARADES, DOODLES, PAIRS, POLLS, guessMatches, cleanStrokes, SHAPE, SHAPE_MAX, oddWords, rankable } from '../src/index.js';
 
 describe('new packs', () => {
   it('have unique ids, pass the filter, and cover Kids', () => {
@@ -232,7 +232,8 @@ describe('Doodle Dupe', () => {
     expect(s.doodle!.prompts[3]).toBeNull(); // bots don't draw
     const line = [{ c: 0, w: 2, p: [0, 0, 500, 500, 1200, -4] }];
     expect(cleanStrokes(line)[0].p).toEqual([0, 0, 500, 500, 1000, 0]);
-    for (let i = 0; i < 3; i++) expect(act(s, i, { t: 'draw', strokes: line }).ok).toBe(true);
+    for (let i = 0; i < 3; i++) expect(act(s, i, { t: 'draw', strokes: line, shape: [1300, 9000, undefined][i] }).ok).toBe(true);
+    expect(s.doodle!.shapes).toEqual([1300, SHAPE_MAX, SHAPE, SHAPE]); // kept, capped, and 4:3 when it isn't sent
     t.now += 1; tick(s, t.now);
     expect(s.phase.k).toBe('title');
     const d = s.doodle!;
@@ -255,6 +256,7 @@ describe('Doodle Dupe', () => {
     expect(s.scores[others[1]]).toBe(750);
     expect(s.scores[artist]).toBe(500);
     expect(viewFor(s, 0).doodle!.drawing!.length).toBe(1);
+    expect(viewFor(s, 0).doodle!.shape).toBe(s.doodle!.shapes[artist]);
   });
 });
 
