@@ -5,7 +5,7 @@ import {
   type ChatLine, type GalleryArt, type Level, type Mode, type Place, type SeatInfo, type TableSettings, type TableView, type View,
 } from '@llr/rules';
 import { clearCams, renderCams } from './cams.js';
-import { chips, gains, introHow, newCtrl, newStage, setGalleryArt, who, whoList } from './games.js';
+import { chips, gains, introHow, newCtrl, newStage, phoneQ, setGalleryArt, who, whoList } from './games.js';
 import { wireDraw } from './draw.js';
 import { isPiggyPhase, leavePiggy, pigArt, renderPiggy, renderPiggyCtrl } from './piggy.js';
 import { turnAlerts } from './launcher-turn.js';
@@ -13,6 +13,7 @@ import { av } from './launcher-av.js';
 import { bridge } from './launcher-bridge.js';
 import { isKid, myStats, ranksOf, type BoardRow, type Stats } from './launcher.js';
 import { getMe, goHub } from './main.js';
+import { isPhone, watchPhone } from './phone.js';
 import { authed, forget, rejoin, remember } from './net.js';
 import { $, $$, esc, fmt, modal, signed, toast } from './ui.js';
 import { voice } from './voice.js';
@@ -114,11 +115,11 @@ export function adopt(r: Room, watch = false) {
   $('#chatLog').innerHTML = '';
   r.onMessage('view', (v: TableView) => { offset = v.now - Date.now(); T = v; render(); });
   r.onMessage('chatHistory', (lines: ChatLine[]) => { chat = lines; renderChat(); });
-  r.onMessage('chat', (l: ChatLine) => { chat.push(l); if (chat.length > 150) chat.shift(); renderChat(); });
+  r.onMessage('chat', (l: ChatLine) => { chat.push(l); if (chat.length > 150) chat.shift(); renderChat(); if (!l.sys && l.name !== getMe().name) chatSeen(true); });
   r.onMessage('notice', (n: { text: string; error?: boolean }) => toast(n.text, { error: n.error }));
   r.onMessage('error', (t: string) => toast(String(t), { error: true }));
   r.onMessage('ratings', (d: { ratings?: typeof ratings }) => { ratings = d.ratings ?? []; stageKey = ''; render(); });
-  r.onMessage('gallery', (g: GalleryArt) => { setGalleryArt(g.drawings ?? {}); stageKey = ''; ctrlKey = ''; if (T) render(); });
+  r.onMessage('gallery', (g: GalleryArt) => { setGalleryArt(g); stageKey = ''; ctrlKey = ''; if (T) render(); });
   r.onMessage('pong', () => { lastPong = Date.now(); });
   r.onLeave(code => {
     if (room !== r) return;
@@ -155,7 +156,8 @@ function wire() {
   $('#placeBtn').onclick = askPlace;
   $('#micBtn').onclick = () => void toggle('mic');
   $('#camBtn').onclick = () => void toggle('cam');
-  $('#chatFab').onclick = () => document.body.classList.toggle('chatopen');
+  $('#chatBtn').onclick = () => { document.body.classList.toggle('chatopen'); chatSeen(); };
+  $('#menuBtn').onclick = openMenu;
   $('#chatForm').addEventListener('submit', e => {
     e.preventDefault();
     const i = $('#chatIn') as HTMLInputElement;
@@ -174,7 +176,7 @@ function wire() {
     $('#rmYes', m.el).onclick = () => { removePlayer(s); m.close(); };
   });
   voice.onChange(() => { renderAv(); if (T) cams(); });
-  matchMedia('(max-width: 760px)').addEventListener('change', () => { if (T) cams(); });
+  watchPhone(() => { if (T) { cams(); renderAv(); layout(); } });
   addEventListener('resize', () => { fitStage(); fitCams(); });
   bridge.onChange(() => { if (T && !T.game) { stageKey = ''; render(); } });
   // Typing in the controller: Enter sends.
@@ -272,14 +274,15 @@ function cams() {
   if (!T) return;
   const g = T.game;
   const slot = g?.phase === 'act' && g.charades ? document.getElementById('spotSlot') : null;
+  const left = isPhone() ? $('#seatBar') : $('#camsL');
   const actor = slot && g ? T.seats[g.charades!.actor] : null;
   if (slot && actor?.place === 'room') {
     // Nothing to show on camera: everyone in the room looks up from their screen.
     if (!slot.querySelector('.inroom')) slot.innerHTML = `<div class="inroom" style="--c:${actor.color}">${bridge.avatarImg(actor.id, actor.name, 110)}<b>Look at ${esc(actor.id === getMe().id ? 'you' : actor.name)}!</b><span>Acting in the room, not on camera</span></div>`;
-    return renderCams($('#camsL'), $('#camsR'), T.seats, getMe().id, g, tapSeat);
+    return renderCams(left, $('#camsR'), T.seats, getMe().id, g, tapSeat);
   }
   slot?.querySelector('.inroom')?.remove();
-  renderCams($('#camsL'), $('#camsR'), T.seats, getMe().id, g, tapSeat, slot && g ? { seat: g.charades!.actor, el: slot } : null);
+  renderCams(left, $('#camsR'), T.seats, getMe().id, g, tapSeat, slot && g ? { seat: g.charades!.actor, el: slot } : null);
 }
 
 function tapSeat(s: SeatInfo) {
@@ -323,6 +326,29 @@ function renderChat() {
   const log = $('#chatLog');
   log.innerHTML = chat.slice(-60).map(l => l.sys ? `<div class="cl sys">${esc(l.text)}</div>` : `<div class="cl"><b>${esc(l.name)}</b> ${esc(l.text)}</div>`).join('');
   log.scrollTop = log.scrollHeight;
+}
+
+/** Phones keep the chat behind a button: a dot says there's something new in it. */
+function chatSeen(fresh = false) { $('#chatDot').hidden = !fresh || document.body.classList.contains('chatopen'); }
+
+/* ------------------------------------------------------------------ the phone's menu: what the bar has no room for */
+function openMenu() {
+  if (!T) return;
+  const t = T, playing = t.status === 'playing' && !!t.game && t.game.phase !== 'over';
+  const invite = t.status === 'waiting' && !t.youAudience ? bridge.inviteButtonHtml('Invite friends', 'btn ghost wide') : '';
+  const m = modal(`<h2>${esc(t.settings.name || 'Show table')}</h2><p class="muted small">${$('#tSub').innerHTML}</p>
+    <div class="menu">
+      ${invite}
+      ${playing && t.host ? '<button class="btn ghost wide" data-m="skip">Skip the timer</button>' : ''}
+      ${asksPlace() ? `<button class="btn ghost wide" data-m="place">${place === 'room' ? 'You’re in the room' : place === 'remote' ? 'You’re somewhere else' : 'Where are you?'}</button>` : ''}
+      <button class="btn ghost wide" data-m="av">Sound and video</button>
+      ${bridge.ownMenu ? '<button class="btn ghost wide" data-m="friends">Friends</button><button class="btn ghost wide" data-m="launcher">Launcher menu</button>' : ''}
+    </div>
+    <div class="row2"><button class="btn coral wide" data-m="leave">Leave table</button><button class="btn teal wide" data-m="back">Back to the game</button></div>`);
+  const run: Record<string, () => void> = {
+    skip: () => room?.send('skip'), place: askPlace, av: () => av.open(), friends: () => bridge.openLauncher('friends'), launcher: () => bridge.openLauncher('menu'), leave: leaveTable, back: () => {},
+  };
+  $$('[data-m]', m.el).forEach(b => (b.onclick = () => { m.close(); run[b.dataset.m!](); }));
 }
 
 /* ------------------------------------------------------------------ main render */
@@ -375,7 +401,22 @@ function render() {
     ctrlKey = '';
     renderPiggyCtrl($('#ctrl'), g, { host: T.host, send: (type, data) => room?.send(type, data) });
   } else if (ck !== ctrlKey) { ctrlKey = ck; paintCtrl(!g ? waitingCtrl() : ctrl(g)); }
-  $('.centre').classList.toggle('input', pig || !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fav], #ctrl [data-guessr], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad, #ctrl [data-buzz], #ctrl [data-cwtap], #ctrl [data-cwclue], #ctrl [data-next]'));
+  layout();
+}
+
+/** Screens where the controller has everything on it, so on a phone it takes the whole screen. */
+const SOLO = ['write', 'vote', 'finalVote', 'pick', 'poll', 'draw', 'cwClue', 'cwGuess', 'buzz', 'gallery', 'oddVote'];
+/** Which parts of the table a phone shows, and how (phone.css). */
+function layout() {
+  const c = $('.centre').classList, g = T?.game ?? null, el = $('#ctrl');
+  const input = isPiggyPhase(g) || !!$('#ctrl [data-in], #ctrl [data-vote], #ctrl [data-pick], #ctrl [data-fav], #ctrl [data-guessr], #ctrl [data-fpick], #ctrl [data-accuse], #ctrl [data-yes], #ctrl [data-tpick], #ctrl #drawPad, #ctrl [data-buzz], #ctrl [data-cwtap], #ctrl [data-cwclue], #ctrl [data-next], #ctrl .actbox');
+  const solo = !!g && SOLO.includes(g.phase) && (input || !!$('.cwgrid', el));
+  c.toggle('input', input);
+  c.toggle('solo', solo);
+  c.toggle('typing', !!$('[data-in]', el));
+  c.toggle('msgonly', !!g && !input && !solo);
+  // Hands free: everyone's faces get more room in the bar.
+  document.body.classList.toggle('handsfree', !input && !solo && T?.status === 'playing');
 }
 
 /** On a TV the launcher keeps the join code in the bottom right corner (Game-Launcher public/tv.html): shrink the players' columns to stay clear of it. */
@@ -398,7 +439,10 @@ function fitCams() {
 function fitStage() {
   if (!bridge.isTv) return;
   const el = $('#stage');
+  // Bigger text would squeeze the drawing, and that's what everyone is looking at.
+  const most = el.querySelector('.dpaper') ? 1.15 : 1.9;
   for (const z of [1.9, 1.75, 1.6, 1.45, 1.3, 1.15, 1, 0.9, 0.8, 0.7]) {
+    if (z > most) continue;
     el.style.setProperty('--fit', String(z));
     if (el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1) return;
   }
@@ -427,7 +471,7 @@ function paintCtrl(html: string) {
   else if (['write', 'clue', 'steal', 'title', 'act'].includes(T?.game?.phase ?? '')) ($<HTMLInputElement>('[data-in]', el))?.focus({ preventScroll: true });
   wireCtrl(el);
   const pad = $('#drawPad', el);
-  if (pad) wireDraw(pad, strokes => room?.send('act', { t: 'draw', strokes }));
+  if (pad) wireDraw(pad, (strokes, shape) => room?.send('act', { t: 'draw', strokes, shape }));
 }
 
 /* ------------------------------------------------------------------ waiting room */
@@ -696,16 +740,16 @@ function ctrl(g: View): string {
     case 'vote': {
       const m = g.matchup!;
       if (!m.canVote) return wrap(`<div class="cmsg"><b>One of these is yours!</b><span>Sit tight while everyone votes.</span></div>`);
-      return wrap(`<p class="ask">${m.answers.length > 2 ? 'Which answer is funniest?' : 'Which answer is funnier?'}</p><div class="vbtns">${m.answers.map((_, s) => `<button class="vbtn ${LT[s].toLowerCase()}${m.vote === s ? ' on' : ''}" data-vote="${s}"><span class="lt">${LT[s]}</span>${esc(m.answers[s] || '(no answer)')}</button>`).join('')}</div>`);
+      return wrap(`${phoneQ(g.segment.label, esc(m.prompt))}<p class="ask">${m.answers.length > 2 ? 'Which answer is funniest?' : 'Which answer is funnier?'}</p><div class="vbtns">${m.answers.map((_, s) => `<button class="vbtn ${LT[s].toLowerCase()}${m.vote === s ? ' on' : ''}" data-vote="${s}"><span class="lt">${LT[s]}</span>${esc(m.answers[s] || '(no answer)')}</button>`).join('')}</div>`);
     }
     case 'finalVote': {
       const f = g.final!;
       const picks = new Set(f.picks);
-      return wrap(`<p class="ask">Pick up to 3 favorites <span class="muted">(${picks.size} of 3)</span></p><div class="fbtns">${f.answers.map(a => `<button class="fbtn${picks.has(a.key) ? ' on' : ''}" data-fpick="${a.key}" ${a.mine ? 'disabled' : ''}><span class="n">${a.key + 1}</span>${esc(a.text)}${a.mine ? ' <em>(yours)</em>' : ''}</button>`).join('')}</div>`);
+      return wrap(`${phoneQ(g.segment.label, esc(f.prompt))}<p class="ask">Pick up to 3 favorites <span class="muted">(${picks.size} of 3)</span></p><div class="fbtns">${f.answers.map(a => `<button class="fbtn${picks.has(a.key) ? ' on' : ''}" data-fpick="${a.key}" ${a.mine ? 'disabled' : ''}><span class="n">${a.key + 1}</span>${esc(a.text)}${a.mine ? ' <em>(yours)</em>' : ''}</button>`).join('')}</div>`);
     }
     case 'pick': {
       const f = g.fake!;
-      return wrap(`<p class="ask">Find the truth</p><div class="fbtns">${f.options.map(o => `<button class="fbtn${f.pick === o.key ? ' on' : ''}" data-pick="${o.key}" ${o.mine ? 'disabled' : ''}>${esc(o.text)}${o.mine ? ' <em>(your fake)</em>' : ''}</button>`).join('')}</div>`);
+      return wrap(`${phoneQ(g.segment.label, blankify(f.fact))}<p class="ask">Find the truth</p><div class="fbtns">${f.options.map(o => `<button class="fbtn${f.pick === o.key ? ' on' : ''}" data-pick="${o.key}" ${o.mine ? 'disabled' : ''}>${esc(o.text)}${o.mine ? ' <em>(your fake)</em>' : ''}</button>`).join('')}</div>`);
     }
     case 'over':
       return `<div class="cbody"><div class="row center">${t.host ? `<button class="btn amber big" data-cmd="again">Play ${esc(modeName(t.settings.mode))} again</button><button class="btn teal big" data-cmd="rematch">Pick a new game</button>` : `<span class="muted">${esc(t.seats.find(s => s.host)?.name ?? 'The host')} picks what’s next. ${audience ? 'If you came to play, you get a seat then.' : 'Stay right here, you keep your seat.'}</span>`}</div></div>`;

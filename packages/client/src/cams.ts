@@ -2,6 +2,7 @@ import type { SeatInfo, View } from '@llr/rules';
 import { bridge } from './launcher-bridge.js';
 import { esc, fmt } from './ui.js';
 import { voice } from './voice.js';
+import { isPhone } from './phone.js';
 import { gameLook, wantLooks } from './cosmetics.js';
 
 /** A player's Living Room Live mic from the launcher Locker (Neon, Retro, Gold), shown on their camera tile. */
@@ -12,14 +13,14 @@ function micSvg(body: string, acc: string) {
 /**
  * Camera tiles around the stage, one per seat. Each tile is made once and kept, so its <video> keeps playing
  * through re-renders; only the name, score and state classes change. Desktop: seats 1-4 on the left, 5-8 on
- * the right. Phones: one strip across the top (CSS).
+ * the right. Phones: all of them in the bar (phone.css).
  */
 const tiles = new Map<string, HTMLElement>();
 
 export function renderCams(left: HTMLElement, right: HTMLElement, seats: SeatInfo[], meId: string, game: View | null, onTap: (s: SeatInfo) => void, spot: { seat: number; el: HTMLElement } | null = null) {
   const keep = new Set<string>();
   const L: HTMLElement[] = [], R: HTMLElement[] = [];
-  const phone = matchMedia('(max-width: 760px)').matches;
+  const phone = isPhone();
   wantLooks(seats.filter(s => !s.bot).map(s => s.id));
   // People on camera come first; players in the room are a small name row with no camera.
   const order = seats.map((s, i) => ({ s, i })).sort((a, b) => Number(a.s.place === 'room') - Number(b.s.place === 'room'));

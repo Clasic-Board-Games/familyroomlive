@@ -3,6 +3,7 @@
 import { DICE_MS, SAFE_ROLLS, type View } from '@llr/rules';
 import type { Dice3D, Hit } from './dice3d.js';
 import { av } from './launcher-av.js';
+import { isPhone, isSideways } from './phone.js';
 import { $, $$, esc, fmt } from './ui.js';
 
 type Pig = NonNullable<View['piggy']>;
@@ -95,12 +96,12 @@ const watcher = new ResizeObserver(fit);
 function fit() {
   const box = root?.parentElement;
   if (!root || !box) return;
-  const small = box.clientWidth < 600;
+  const small = box.clientWidth < 600 || isPhone(), fixed = small && isSideways(); // sideways the height is what's scarce
   root.classList.toggle('small', small);
   const [w, h] = small ? BOARD.small : BOARD.wide;
-  if (small) box.style.height = `${Math.round((box.clientWidth * h) / w)}px`; else box.style.height = '';
-  const k = Math.min(box.clientWidth / w, (small ? Infinity : box.clientHeight) / h);
-  root.style.transform = `translate(${(box.clientWidth - w * k) / 2}px, ${small ? 0 : (box.clientHeight - h * k) / 2}px) scale(${k})`;
+  if (small && !fixed) box.style.height = `${Math.round((box.clientWidth * h) / w)}px`; else box.style.height = '';
+  const k = Math.min(box.clientWidth / w, (small && !fixed ? Infinity : box.clientHeight) / h);
+  root.style.transform = `translate(${(box.clientWidth - w * k) / 2}px, ${small && !fixed ? 0 : (box.clientHeight - h * k) / 2}px) scale(${k})`;
   // The dice are drawn at the size they're really shown at (at most 2x), so they stay sharp and cheap.
   dice?.size(k * (small ? SMALL_TRAY : 1) * Math.min(2, devicePixelRatio || 1));
 }

@@ -45,10 +45,12 @@ export const RANKED_MIN_HUMANS = 4;
 export const ANSWER_MAX = 60;
 export const LIE_MAX = 40;
 export const CLUE_MAX = 24;
-/** Doodle Dupe drawings: coordinates are whole numbers 0..1000 on a 4:3 pad; colour is an index into PENS. */
+/** Doodle Dupe drawings: coordinates are whole numbers 0..1000 across and 0..1000 down, whatever the pad's shape (SHAPE); colour is an index into PENS. */
 export const PENS = ['#1F2340', '#FF6B57', '#FFB238', '#2DD4BF', '#60A5FA', '#F472B6', '#A78BFA', '#F7F1E3'];
 export interface Stroke { c: number; w: number; p: number[] }
 export const MAX_STROKES = 400, MAX_POINTS = 6000;
+/** A drawing's height for a width of 1000: 750 is the usual 4:3. Phones held upright draw taller, sideways wider. */
+export const SHAPE = 750, SHAPE_MIN = 450, SHAPE_MAX = 1400;
 
 export interface TableSettings { name: string; mode: Mode; level: Level; ranked: boolean; timers: Timers; open: boolean; /** Piggy Panic: how many pigs. */ rounds: number }
 export const DEFAULT_SETTINGS: TableSettings = { name: '', mode: 'show', level: 'family', ranked: true, timers: 'normal', open: true, rounds: 10 };
@@ -121,7 +123,7 @@ export interface OddRound {
 }
 export interface PollRound { q: PollQ; yes: (boolean | null)[]; guess: (number | null)[]; points: number[]; count: number; total: number }
 export interface DoodleState {
-  prompts: (DoodlePrompt | null)[]; drawings: (Stroke[] | null)[]; order: number[]; idx: number;
+  prompts: (DoodlePrompt | null)[]; drawings: (Stroke[] | null)[]; shapes: number[]; order: number[]; idx: number;
   fakes: (string | null)[]; options: FakeOption[]; picks: (number | null)[]; aud: Record<string, number>; points: number[];
   /** Big groups: the options each seat sees, and the drawings that go to the gallery vote. */
   shown: number[][] | null; gallery: number[]; favs: number[][];
@@ -234,7 +236,7 @@ export type Action =
   | { t: 'accuse'; seat: number }
   | { t: 'steal'; text: string }
   | { t: 'poll'; yes?: boolean; guess?: number }
-  | { t: 'draw'; strokes: Stroke[] }
+  | { t: 'draw'; strokes: Stroke[]; shape?: number }
   | { t: 'title'; text: string }
   | { t: 'titlePick'; option: number }
   | { t: 'guess'; text: string }
@@ -336,6 +338,8 @@ function edits(a: string, b: string): number {
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
   return d[a.length][b.length];
 }
+/** A usable drawing shape, or 4:3 for anything else. */
+export const cleanShape = (raw: unknown) => (typeof raw === 'number' && Number.isFinite(raw) ? Math.max(SHAPE_MIN, Math.min(SHAPE_MAX, Math.round(raw))) : SHAPE);
 /** Keep only well-formed strokes inside the limits. */
 export function cleanStrokes(raw: unknown): Stroke[] {
   if (!Array.isArray(raw)) return [];
@@ -383,7 +387,7 @@ function enterSegment(s: GameState, now: number) {
       const pr = fresh(s, DOODLES);
       return pr;
     });
-    s.doodle = { prompts, drawings: s.players.map(() => null), order: [], idx: 0, fakes: s.players.map(() => null), options: [], picks: s.players.map(() => null), aud: {}, points: s.players.map(() => 0), shown: null, gallery: [], favs: s.players.map(() => []) };
+    s.doodle = { prompts, drawings: s.players.map(() => null), shapes: s.players.map(() => SHAPE), order: [], idx: 0, fakes: s.players.map(() => null), options: [], picks: s.players.map(() => null), aud: {}, points: s.players.map(() => 0), shown: null, gallery: [], favs: s.players.map(() => []) };
   } else if (seg.game === 'charades') {
     let order = shuffle(s, s.players.map((p, i) => (p.bot ? -1 : i)).filter(i => i >= 0));
     let team: (0 | 1)[] | null = null;
@@ -531,6 +535,7 @@ export function act(s: GameState, seat: number, a: Action, now = Date.now()): Ac
       const strokes = cleanStrokes(a.strokes);
       if (!strokes.length) return fail('Draw something first');
       d.drawings[seat] = strokes;
+      d.shapes[seat] = cleanShape(a.shape);
       return { ok: true };
     }
     case 'title': {
@@ -1451,7 +1456,7 @@ export interface View {
   };
   poll?: { question: string; yes: boolean | null; guess: number | null; n: number; reveal?: { count: number; total: number; guesses: (number | null)[]; points: number[] } };
   doodle?: {
-    prompt: string | null; drawn: boolean; drawing: Stroke[] | null; artist: number | null; n: number; of: number;
+    prompt: string | null; drawn: boolean; drawing: Stroke[] | null; shape: number; artist: number | null; n: number; of: number;
     myFake: string | null; options: { key: number; text: string; mine: boolean }[]; dealt: boolean; pick: number | null; more?: number;
     reveal?: { text: string; truth: boolean; house: boolean; by: number[]; pickers: number[]; aud: number }[]; points?: number[];
     /** Gallery vote: whose drawings are up. The drawings come once in a `gallery` message, since there can be 14 of them. */
@@ -1569,7 +1574,7 @@ export function viewFor(s: GameState, seat: number | null, audId?: string): View
     const artist = ph.k === 'draw' || !d.order.length ? null : d.order[d.idx];
     v.doodle = {
       prompt: seat != null && ph.k === 'draw' ? d.prompts[seat]?.text ?? null : null, drawn: seat != null && !!d.drawings[seat],
-      drawing: artist != null ? d.drawings[artist] : null, artist, n: d.idx + 1, of: d.order.length,
+      drawing: artist != null ? d.drawings[artist] : null, shape: artist != null ? d.shapes[artist] : SHAPE, artist, n: d.idx + 1, of: d.order.length,
       myFake: seat != null ? d.fakes[seat] : null,
       options: ph.k === 'titlePick' || ph.k === 'titleReveal' ? optionsFor(d.options, d.shown, seat, audId) : [], dealt: big(s),
       pick: seat != null ? d.picks[seat] : audId ? d.aud[audId] ?? null : null,
